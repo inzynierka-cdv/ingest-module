@@ -1,0 +1,29 @@
+name: portal
+description: >
+  MFiPR calls search on funduszeunijne.gov.pl. The page posts to
+  FiltersSurface/GetNabory and receives an HTML partial (10 calls per page).
+enabled: true
+connector: mfipr_portal
+urls:
+  page: https://www.funduszeunijne.gov.pl/strony/skorzystaj/nabory/
+  ajax: https://www.funduszeunijne.gov.pl/umbraco/surface/FiltersSurface/GetNabory
+params:
+  # Hash segments as built by the page's filtersState():
+  #   3756=657   beneficiary: micro, small and medium enterprises
+  #   3762=1197  status: planned
+  #   3762=1198  status: open
+  #   10502=3740 programme: FENG (add to narrow down)
+  filters:
+    - "3756=657"
+    - "3762=1197"
+    - "3762=1198"
+  type_of_date: Data ostatniej publikacji
+  partial_name: MIRNaboryWnioskow2Items
+  ct_result_pages_alias: MIRNaboryWnioskow
+  lang: pl
+  # Fallback when "var id = '...'" cannot be read from the page.
+  page_id: "4073"
+  max_pages: 100
+expected_formats: [html]
+max_bytes: 10485760
+rate_limit_delay_s: 1.0

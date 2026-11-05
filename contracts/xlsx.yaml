@@ -1,0 +1,14 @@
+name: xlsx
+description: >
+  MFiPR monthly XLSX tables of open calls (national, regional, KPO, Interreg)
+  linked from the "aktualne nabory" page on funduszeunijne.gov.pl.
+enabled: true
+connector: mfipr_xlsx
+urls:
+  index: https://www.funduszeunijne.gov.pl/aktualne-nabory
+params:
+  # Also land the index HTML page itself as a trace of what was linked at fetch time.
+  save_index_html: true
+expected_formats: [html, xlsx]
+max_bytes: 52428800
+rate_limit_delay_s: 1.0

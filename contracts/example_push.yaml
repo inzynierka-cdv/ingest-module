@@ -1,0 +1,10 @@
+name: example_push
+description: >
+  Template for a push-only source. External systems POST raw payloads to
+  /webhooks/example_push signed with HMAC-SHA256 of the body:
+  X-Signature: sha256=<hex>. Set enabled: true and WEBHOOK_SECRET_EXAMPLE to use it.
+enabled: false
+webhook:
+  secret_env: WEBHOOK_SECRET_EXAMPLE
+expected_formats: [json, csv, xml]
+max_bytes: 10485760

@@ -1,0 +1,17 @@
+name: feng
+description: >
+  FENG call schedules (PARP, NCBR, BGK, FNP) and the FENG PAIH grant schedule.
+  Each document page exposes the current file as button[data-url]; older
+  versions are listed as span[data-url].
+enabled: true
+connector: feng
+params:
+  documents:
+    - dataset: feng_harmonogram
+      page_url: https://nowoczesnagospodarka.gov.pl/dokumenty/harmonogram-naborow-w-programie-fundusze-europejskie-dla-nowoczesnej-gospodarki/
+    - dataset: feng_paih
+      page_url: https://funduszeeuropejskie.gov.pl/dokumenty/harmonogram-naborow-grantowych-fengpaih/
+  save_page_html: false
+expected_formats: [html, xlsx]
+max_bytes: 52428800
+rate_limit_delay_s: 1.0
