@@ -1,0 +1,18 @@
+name: bzp
+description: >
+  BZP notices from the e-Zamówienia mo-board API. GET JSON, paged with PageNumber.
+  PublicationDateFrom/To and NoticeType are required. 30 requests per minute per IP,
+  so the delay stays above 2 seconds; HTTP 403 is retried by the client.
+enabled: true
+connector: bzp
+urls:
+  notice: https://ezamowienia.gov.pl/mo-board/api/v1/notice
+params:
+  notice_types: [ContractNotice]
+  page_size: 50
+  max_pages: 40
+  # Used when this source has never succeeded. Later runs start at the watermark.
+  lookback_days: 3
+expected_formats: [json]
+max_bytes: 52428800
+rate_limit_delay_s: 2.2

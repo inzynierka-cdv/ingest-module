@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.connectors.base import FetchContext, RawArtifact
 from app.db.models import FileRecord, SourceWatermark
-from app.services.errors import RunInProgress, SourceUnavailable
+from app.domain.errors import RunInProgress, SourceUnavailable
 from tests.conftest import XLSX_BYTES, fixture_text, make_runner
 
 
@@ -101,7 +101,7 @@ def test_quarantine_writes_error_sidecar_and_drops_etag(runner, settings):
     assert (settings.local_sink_dir / q["object_path"]).is_file()
     assert (settings.local_sink_dir / (q["object_path"] + ".error.json")).is_file()
 
-    with runner.session_factory() as session:
+    with runner.store.session_factory() as session:
         watermark = session.get(SourceWatermark, "xlsx")
         http_cursor = (watermark.cursor or {}).get("http", {})
     assert "https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx" not in http_cursor
@@ -140,7 +140,7 @@ def test_concurrent_run_lock(settings):
             raise RuntimeError("should not be called")
 
     runner = make_runner(settings, connectors={"mfipr_xlsx": BlockingConnector})
-    with runner.session_factory() as session:
+    with runner.store.session_factory() as session:
         from app.db.models import IngestRun, utcnow
         session.add(IngestRun(id="lock-1", source="xlsx", trigger="schedule", status="running", started_at=utcnow()))
         session.commit()
@@ -163,7 +163,7 @@ def test_landed_unique_index_on_source_hash(runner):
 
     from app.db.models import IngestRun, utcnow
 
-    with runner.session_factory() as session:
+    with runner.store.session_factory() as session:
         session.add(IngestRun(id="run-a", source="xlsx", trigger="manual", status="success", started_at=utcnow()))
         session.commit()
         session.add(FileRecord(

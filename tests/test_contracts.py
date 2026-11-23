@@ -8,10 +8,14 @@ from app.contracts import ContractError, SourceContract, load_contracts
 
 def test_load_repo_contracts(settings):
     contracts = load_contracts(settings.contracts_dir)
-    assert {"xlsx", "portal", "feng", "example_push"} <= set(contracts)
+    assert {"xlsx", "portal", "feng", "govpl", "sedia", "bzp", "ted", "example_push"} <= set(contracts)
     assert contracts["xlsx"].connector == "mfipr_xlsx"
     assert contracts["portal"].params["filters"][0] == "3756=657"
     assert contracts["feng"].params["documents"][0]["dataset"] == "feng_harmonogram"
+    assert contracts["govpl"].connector == "govpl"
+    assert contracts["sedia"].params["searches"][1]["dataset"] == "sedia_type8"
+    assert contracts["bzp"].params["notice_types"] == ["ContractNotice"]
+    assert contracts["ted"].params["scope"] == "ACTIVE"
     assert contracts["example_push"].enabled is False
     assert contracts["example_push"].webhook.secret_env == "WEBHOOK_SECRET_EXAMPLE"
 

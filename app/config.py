@@ -8,9 +8,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    sink: Literal["local", "http"] = "local"
+    # gcs writes straight to the landing bucket from the architecture diagram.
+    sink: Literal["local", "http", "gcs"] = "local"
+    gcs_bucket: str | None = None
+    gcp_project: str | None = None
     landing_base_url: str = "https://landing.placeholder.invalid"
     landing_auth_token: str | None = None
+    # Off until a real bucket exists. Pull still writes a *.landing.json PUT descriptor.
+    landing_dispatch: bool = False
     # Root for SINK=local; objects are written under landing/ and quarantine/ inside it.
     local_sink_dir: Path = Path("./data/sink")
 

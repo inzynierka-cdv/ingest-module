@@ -5,7 +5,7 @@ from typing import Iterator
 from bs4 import BeautifulSoup
 
 from app.connectors.base import FetchContext, RawArtifact
-from app.connectors.util import content_type_from_headers
+from app.domain.filenames import content_type_from_headers
 
 _PAGE_ID_RE = re.compile(r"var id = '(\d+)'")
 _TOTAL_RE = re.compile(r"Dost\S*pne\s+(\d+)\s+og\S*osze")

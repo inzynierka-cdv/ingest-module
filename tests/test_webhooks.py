@@ -1,4 +1,4 @@
-from app.services.webhooks import sign, verify_signature
+from app.domain.webhooks import sign, verify_signature
 
 SECRET = "s3cret"
 BODY = b'{"hello":"world"}'

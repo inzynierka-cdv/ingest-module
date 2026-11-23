@@ -11,6 +11,14 @@ log = logging.getLogger(__name__)
 RETRY_STATUSES = {403, 408, 425, 429, 500, 502, 503, 504}
 
 
+def retry_delay(attempt: int, retry_after: str | None, base_s: float) -> float:
+    """Exponential backoff, raised to a numeric Retry-After when the server asks for longer."""
+    delay = base_s * (2 ** attempt)
+    if retry_after and retry_after.isdigit():
+        delay = max(delay, float(retry_after))
+    return delay
+
+
 class FetchError(Exception):
     pass
 
@@ -75,9 +83,7 @@ class HttpFetcher:
             raise FetchError(f"{method} {url} -> HTTP {resp.status_code}")
 
     def _sleep_backoff(self, attempt: int, retry_after: str | None) -> None:
-        delay = self.backoff_base_s * (2 ** attempt)
-        if retry_after and retry_after.isdigit():
-            delay = max(delay, float(retry_after))
+        delay = retry_delay(attempt, retry_after, self.backoff_base_s)
         if delay > 0:
             time.sleep(delay)
 
