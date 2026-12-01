@@ -4,6 +4,8 @@ Bezstanowy serwis ingestu dla wyszukiwarki grantów MŚP (lewa część [docs/ar
 Pobiera surowe pliki ze źródeł zewnętrznych i odkłada je **bez transformacji** do landing zone.
 Normalizacja, statusy naborów, deduplikacja rekordów itd. są w warstwie bronze/silver (inne repo).
 
+
+
 ```
 Cloud Scheduler --POST /pull/{source}--> ingest --GET/POST--> źródła (funduszeunijne.gov.pl, nowoczesnagospodarka.gov.pl, ...)
 system zewn.  --POST /webhooks/{source}-->  |

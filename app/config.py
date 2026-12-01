@@ -8,11 +8,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    sink: Literal["local", "http"] = "local"
+    sink: Literal["local", "http", "gcs"] = "local"
     landing_base_url: str = "https://landing.placeholder.invalid"
     landing_auth_token: str | None = None
     # Root for SINK=local; objects are written under landing/ and quarantine/ inside it.
     local_sink_dir: Path = Path("./data/sink")
+    # Landing bucket for SINK=gcs; on the VM Terraform writes it to /etc/app/config.env
+    bucket_name: str | None = None
 
     database_url: str = "sqlite:///./data/ingest.db"
     contracts_dir: Path = Path("./contracts")
