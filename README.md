@@ -7,9 +7,9 @@ Normalizacja, statusy naborów, deduplikacja rekordów itd. są w warstwie bronz
 Warstwy w `app/`: `domain` (reguły bez I/O), `application` (przebieg pull/push przez porty), `db` i `sinks` (adaptery), `api` (FastAPI). Składanie zależności jest w `bootstrap.py`.
 
 ```
-Cloud Scheduler --POST /pull--> ingest --GET/POST--> wszystkie włączone źródła
+cron (vm-ingest) --POST /pull--> ingest --GET/POST--> wszystkie włączone źródła
 system zewn.  --POST /webhooks/{source}-->  |
-                                            +--> gs://{GCS_BUCKET}/landing/{source}/{data}/{plik}
+                                            +--> gs://{BUCKET_NAME}/landing/{source}/{data}/{plik}
                                             +--> metadane: watermarks, file_registry, ingest_runs (SQLAlchemy)
 ```
 
@@ -79,27 +79,16 @@ curl -X POST localhost:8080/webhooks/example_push -H "Content-Type: application/
 
 ## Konfiguracja (env)
 
-Zobacz [.env.example](.env.example). Najważniejsze: `SINK` (`local`/`gcs`), `GCS_BUCKET`, `GCP_PROJECT`
-(lokalnie dane logowania z `gcloud auth application-default login`, na Cloud Run konto serwisowe usługi), `DATABASE_URL` (SQLite lokalnie; na Cloud Run podpiąć Postgres, np.
-`postgresql+psycopg://...` + dodać sterownik do `requirements.txt`), `INGEST_API_TOKEN`.
+Zobacz [.env.example](.env.example). Najważniejsze: `SINK` (`local`/`gcs`), `BUCKET_NAME`, `PROJECT_ID`
+(nazwy z Terraforma w repo `infra`; stare `GCS_BUCKET` / `GCP_PROJECT` też działają), `DATABASE_URL`, `INGEST_API_TOKEN`.
+Lokalnie przy `SINK=gcs` dane logowania z `gcloud auth application-default login`, na VM-ce konto `sa-ingest`.
 
-## Cloud Run + Cloud Scheduler
+## Deploy (VM `vm-ingest`)
 
-```bash
-gcloud run deploy ingest-module --source . --region europe-central2 \
-  --no-allow-unauthenticated \
-  --service-account sa-ingest@inzynierka-cdv.iam.gserviceaccount.com \
-  --set-env-vars SINK=gcs,GCS_BUCKET=inzynierka-cdv-landing,GCP_PROJECT=inzynierka-cdv,DATABASE_URL=...
-
-gcloud scheduler jobs create http ingest-pull --location europe-central2 \
-  --schedule "0 6 * * *" --time-zone "Europe/Warsaw" \
-  --http-method POST --uri "https://<cloud-run-url>/pull?trigger=schedule" \
-  --oidc-service-account-email scheduler-invoker@<project>.iam.gserviceaccount.com \
-  --attempt-deadline 30m
-```
-
-Uwaga: SQLite na Cloud Run jest ulotny (znika z instancją) - do produkcji ustawić `DATABASE_URL` na Postgres.
-Z tego samego powodu blokada "jeden przebieg na źródło naraz" działa tylko w obrębie wspólnej bazy.
+Push na `main` uruchamia [.github/workflows/deploy.yml](.github/workflows/deploy.yml): wspólny workflow z repo
+`inzynierka-cdv/deploy` buduje obraz, wypycha go do Artifact Registry i przez SSH (IAP) wywołuje na VM-ce
+`deploy.sh ingest <sha>`. Konfiguracja kontenera (`SINK=gcs`, `BUCKET_NAME`, `INGEST_API_TOKEN`, SQLite na wolumenie)
+jest w `deploy/ingest/compose.yaml`; harmonogram `POST /pull?trigger=schedule` uruchamia kontener `cron` z tego samego repo.
 
 ## Testy
 

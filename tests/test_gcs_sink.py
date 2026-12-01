@@ -96,3 +96,20 @@ def test_build_sink_requires_a_bucket_for_gcs():
     settings = Settings(_env_file=None, sink="gcs", gcs_bucket=None)
     with pytest.raises(ValueError, match="GCS_BUCKET"):
         build_sink(settings)
+
+
+def test_settings_read_terraform_env_names(monkeypatch):
+    # On the VM /etc/app/config.env (Terraform) provides BUCKET_NAME / PROJECT_ID
+    monkeypatch.setenv("BUCKET_NAME", "tf-landing")
+    monkeypatch.setenv("PROJECT_ID", "tf-project")
+    settings = Settings(_env_file=None)
+    assert settings.gcs_bucket == "tf-landing"
+    assert settings.gcp_project == "tf-project"
+
+
+def test_settings_still_read_legacy_env_names(monkeypatch):
+    monkeypatch.setenv("GCS_BUCKET", "legacy-landing")
+    monkeypatch.setenv("GCP_PROJECT", "legacy-project")
+    settings = Settings(_env_file=None)
+    assert settings.gcs_bucket == "legacy-landing"
+    assert settings.gcp_project == "legacy-project"
