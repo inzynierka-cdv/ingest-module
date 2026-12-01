@@ -3,7 +3,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.services.webhooks import sign
+from app.domain.webhooks import sign
 from tests.conftest import XLSX_BYTES, fixture_text, make_runner
 
 
@@ -30,31 +30,38 @@ def test_pull_and_get_run(runner):
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
         return_value=httpx.Response(200, content=XLSX_BYTES + b"reg")
     )
+    for name, contract in list(runner.contracts.items()):
+        if name != "xlsx":
+            runner.contracts[name] = contract.model_copy(update={"enabled": False})
     with TestClient(create_app(runner)) as client:
-        pulled = client.post("/pull/xlsx")
+        pulled = client.post("/pull")
         assert pulled.status_code == 200
         payload = pulled.json()
         assert payload["status"] == "success"
-        run = client.get(f"/runs/{payload['id']}")
+        assert [item["source"] for item in payload["sources"]] == ["xlsx"]
+        run = client.get(f"/runs/{payload['sources'][0]['id']}")
         assert run.status_code == 200
         assert len(run.json()["files"]) == 3
         listed = client.get("/runs", params={"source": "xlsx"})
         assert listed.status_code == 200
-        assert listed.json()[0]["id"] == payload["id"]
+        assert listed.json()[0]["id"] == payload["sources"][0]["id"]
 
 
-def test_pull_unknown_and_disabled(runner):
+def test_pull_skips_disabled_and_push_only(runner):
+    for name, contract in list(runner.contracts.items()):
+        runner.contracts[name] = contract.model_copy(update={"enabled": False})
     with TestClient(create_app(runner)) as client:
-        assert client.post("/pull/nope").status_code == 404
-        disabled = client.post("/pull/example_push")
-        assert disabled.status_code == 409
+        response = client.post("/pull")
+    assert response.status_code == 200
+    assert response.json()["status"] == "success"
+    assert response.json()["sources"] == []
 
 
 def test_bearer_token_required(settings):
     locked = settings.model_copy(update={"ingest_api_token": "s3cret"})
     runner = make_runner(locked)
     with TestClient(create_app(runner)) as client:
-        assert client.post("/pull/xlsx").status_code == 401
+        assert client.post("/pull").status_code == 401
         assert client.get("/runs").status_code == 401
         ok_headers = {"Authorization": "Bearer s3cret"}
         # source is valid but we don't mock HTTP; unknown token already covered
@@ -103,7 +110,9 @@ def test_failed_pull_returns_502(settings):
 
     runner = make_runner(settings, connectors={"mfipr_xlsx": Boom})
     with TestClient(create_app(runner)) as client:
-        response = client.post("/pull/xlsx")
+        response = client.post("/pull")
     assert response.status_code == 502
-    assert response.json()["status"] == "failed"
-    assert "upstream down" in response.json()["error"]
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["sources"][0]["source"] == "xlsx"
+    assert "upstream down" in body["sources"][0]["error"]

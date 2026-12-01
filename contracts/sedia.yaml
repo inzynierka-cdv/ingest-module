@@ -1,0 +1,36 @@
+name: sedia
+description: >
+  EU Funding & Tenders search API (public apiKey SEDIA). Lands each raw JSON
+  page for forthcoming and open calls: type 1 (grants) and type 8 (cascade / FSTP),
+  programme period 2021-2027. Parts must be multipart with Content-Type application/json.
+enabled: true
+connector: sedia
+urls:
+  search: https://api.tech.ec.europa.eu/search-api/prod/rest/search
+params:
+  api_key: SEDIA
+  text: "***"
+  page_size: 50
+  max_pages: 200
+  languages: ["en"]
+  sort:
+    field: startDate
+    order: DESC
+  searches:
+    - dataset: sedia_type1
+      query:
+        bool:
+          must:
+            - terms: {type: ["1"]}
+            - terms: {status: ["31094501", "31094502"]}
+            - term: {programmePeriod: "2021 - 2027"}
+    - dataset: sedia_type8
+      query:
+        bool:
+          must:
+            - terms: {type: ["8"]}
+            - terms: {status: ["31094501", "31094502"]}
+            - term: {programmePeriod: "2021 - 2027"}
+expected_formats: [json]
+max_bytes: 20971520
+rate_limit_delay_s: 1.0

@@ -4,7 +4,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 from app.connectors.base import FetchContext, FetchFailure, RawArtifact
-from app.connectors.util import content_type_from_headers, filename_from_url, safe_filename
+from app.domain.filenames import content_type_from_headers, filename_from_url, safe_filename
 from app.http_client import FetchError
 
 

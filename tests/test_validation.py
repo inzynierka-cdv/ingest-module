@@ -1,6 +1,6 @@
 from app.connectors.base import RawArtifact
 from app.contracts import SourceContract
-from app.services.validation import validate_artifact
+from app.domain.validation import validate_artifact
 from tests.conftest import XLSX_BYTES, fixture_bytes
 
 

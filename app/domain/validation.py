@@ -1,7 +1,7 @@
 import json
 
-from app.connectors.base import RawArtifact
-from app.contracts import SourceContract
+from app.domain.artifacts import RawArtifact
+from app.domain.contracts import SourceContract
 
 XLSX_MAGIC = b"PK\x03\x04"
 XLS_MAGIC = b"\xd0\xcf\x11\xe0"

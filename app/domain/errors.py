@@ -12,3 +12,7 @@ class SourceUnavailable(IngestError):
 
 class RunInProgress(IngestError):
     pass
+
+
+class DuplicateContent(Exception):
+    """Another landed row already holds this source and content hash."""

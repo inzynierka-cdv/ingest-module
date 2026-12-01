@@ -4,12 +4,16 @@ Bezstanowy serwis ingestu dla wyszukiwarki grantów MŚP (lewa część [docs/ar
 Pobiera surowe pliki ze źródeł zewnętrznych i odkłada je **bez transformacji** do landing zone.
 Normalizacja, statusy naborów, deduplikacja rekordów itd. są w warstwie bronze/silver (inne repo).
 
+Warstwy w `app/`: `domain` (reguły bez I/O), `application` (przebieg pull/push przez porty), `db` i `sinks` (adaptery), `api` (FastAPI). Składanie zależności jest w `bootstrap.py`.
+
 ```
-Cloud Scheduler --POST /pull/{source}--> ingest --GET/POST--> źródła (funduszeunijne.gov.pl, nowoczesnagospodarka.gov.pl, ...)
+Cloud Scheduler --POST /pull--> ingest --GET/POST--> wszystkie włączone źródła
 system zewn.  --POST /webhooks/{source}-->  |
-                                            +--PUT landing/{source}/{YYYY-MM-DD}/{run_ts}_{plik}--> LANDING_BASE_URL
+                                            +--> gs://{GCS_BUCKET}/landing/{source}/{data}/{plik}
                                             +--> metadane: watermarks, file_registry, ingest_runs (SQLAlchemy)
 ```
+
+Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). Przy `SINK=gcs` ingest zapisuje do niego bezpośrednio przez API Cloud Storage, a `object_uri` to `gs://...`. Zapis jest tylko-do-utworzenia (`if_generation_match=0`): istniejący obiekt nie jest nadpisywany, a konto `sa-ingest` ma w IAM wyłącznie `roles/storage.objectCreator`. Nowy plik wystawia zdarzenie `OBJECT_FINALIZE` na temat Pub/Sub `landing`, od którego zaczyna się orkiestrator i worker bronze (poza tym repozytorium). `SINK=local` zostawia te same ścieżki w `./data/sink`, do pracy bez dostępu do GCP.
 
 ## Źródła (`contracts/*.yaml`)
 
@@ -18,6 +22,10 @@ system zewn.  --POST /webhooks/{source}-->  |
 | `xlsx` | `mfipr_xlsx` | strona `aktualne-nabory` (HTML) + każdy podlinkowany `.xlsx` MFiPR |
 | `portal` | `mfipr_portal` | kolejne strony partiala HTML z `FiltersSurface/GetNabory` (domyślnie MŚP, planowane + aktualne) |
 | `feng` | `feng` | aktualny XLSX harmonogramu FENG oraz harmonogramu grantów FENG PAIH |
+| `govpl` | `govpl` | strony naborów NFOŚiGW i MRiRW; z listingu gov.pl także linki `div.title` |
+| `sedia` | `sedia` | strony JSON z SEDIA: granty `type=1` i kaskadowe `type=8`, status planowany + otwarty |
+| `bzp` | `bzp` | strony JSON ogłoszeń BZP (`ContractNotice`) z okna dat |
+| `ted` | `ted` | strony JSON aktywnych ogłoszeń TED dla Polski |
 | `example_push` | — (webhook) | szablon źródła push, domyślnie wyłączony |
 
 Kontrakt opisuje URL-e, parametry, oczekiwane formaty, limit rozmiaru, opóźnienie między requestami
@@ -25,9 +33,8 @@ i (opcjonalnie) konfigurację webhooka. Nowe źródło pull = nowy plik YAML + k
 
 ## Zasady zapisu
 
-- **Landing**: `landing/{source}/{YYYY-MM-DD}/{run_ts}_{nazwa}`; `PUT` z surowym body i nagłówkami
-  `X-Ingest-Sha256`, `X-Ingest-Run-Id`, `X-Ingest-Source`, `X-Ingest-Source-Url`, `X-Ingest-Format`, `X-Ingest-Dataset`,
-  `X-Ingest-Original-Filename` (wartości percent-encoded). `LANDING_AUTH_TOKEN` -> `Authorization: Bearer`.
+- **Landing**: `landing/{source}/{YYYY-MM-DD}/{run_ts}_{nazwa}`; surowe body, a w metadanych obiektu `sha256`, `run_id`,
+  `source`, `source_url`, `format`, `dataset`, `original_filename`.
 - **Kwarantanna**: plik, który nie przejdzie sanity checku (puste body, za duży, zły format, brak sygnatury ZIP w XLSX,
   strona Incapsula/Cloudflare zamiast treści), idzie do `quarantine/{source}/{date}/...` + `*.error.json`.
 - **Przyrostowość**: sha256 każdego pliku w `file_registry`; ta sama treść dla źródła ląduje tylko raz (`skipped_duplicate`).
@@ -40,9 +47,10 @@ i (opcjonalnie) konfigurację webhooka. Nowe źródło pull = nowy plik YAML + k
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements-dev.txt
-copy .env.example .env            # SINK=local -> pliki w ./data/sink
+copy .env.example .env            # SINK=local -> pliki w ./data/sink; SINK=gcs -> bucket
 
-.\.venv\Scripts\python -m scripts.pull xlsx portal feng   # albo: all
+.\.venv\Scripts\python -m scripts.pull                 # wszystkie włączone źródła
+.\.venv\Scripts\python -m scripts.pull govpl          # jedno źródło, tylko do ręcznego sprawdzenia
 .\.venv\Scripts\uvicorn app.main:app --reload --port 8080
 ```
 
@@ -53,7 +61,7 @@ albo `docker compose up --build` (dane w `./data`).
 | endpoint | opis |
 |---|---|
 | `GET /health` | status + lista źródeł |
-| `POST /pull/{source}?trigger=schedule\|manual` | synchroniczny przebieg; 200 (`success`/`partial`), 502 (`failed`), 409 (już trwa / źródło wyłączone) |
+| `POST /pull?trigger=schedule\|manual` | jeden przebieg wszystkich włączonych źródeł; 200 (`success`/`partial`), 502 gdy którekolwiek źródło ma `failed` |
 | `POST /webhooks/{source}` | body zapisywane as-is; wymaga `X-Signature: sha256=<hmac_sha256(secret, body)>`, opcjonalnie `X-Filename` |
 | `GET /runs?source=&limit=` | dziennik przebiegów |
 | `GET /runs/{id}` | przebieg + pliki z rejestru |
@@ -71,8 +79,8 @@ curl -X POST localhost:8080/webhooks/example_push -H "Content-Type: application/
 
 ## Konfiguracja (env)
 
-Zobacz [.env.example](.env.example). Najważniejsze: `SINK` (`local`/`http`), `LANDING_BASE_URL` (na razie placeholder
-`https://landing.placeholder.invalid`), `DATABASE_URL` (SQLite lokalnie; na Cloud Run podpiąć Postgres, np.
+Zobacz [.env.example](.env.example). Najważniejsze: `SINK` (`local`/`gcs`), `GCS_BUCKET`, `GCP_PROJECT`
+(lokalnie dane logowania z `gcloud auth application-default login`, na Cloud Run konto serwisowe usługi), `DATABASE_URL` (SQLite lokalnie; na Cloud Run podpiąć Postgres, np.
 `postgresql+psycopg://...` + dodać sterownik do `requirements.txt`), `INGEST_API_TOKEN`.
 
 ## Cloud Run + Cloud Scheduler
@@ -80,15 +88,14 @@ Zobacz [.env.example](.env.example). Najważniejsze: `SINK` (`local`/`http`), `L
 ```bash
 gcloud run deploy ingest-module --source . --region europe-central2 \
   --no-allow-unauthenticated \
-  --set-env-vars SINK=http,LANDING_BASE_URL=https://landing.placeholder.invalid,DATABASE_URL=...
+  --service-account sa-ingest@inzynierka-cdv.iam.gserviceaccount.com \
+  --set-env-vars SINK=gcs,GCS_BUCKET=inzynierka-cdv-landing,GCP_PROJECT=inzynierka-cdv,DATABASE_URL=...
 
-for SRC in xlsx portal feng; do
-  gcloud scheduler jobs create http ingest-$SRC --location europe-central2 \
-    --schedule "0 6 * * *" --time-zone "Europe/Warsaw" \
-    --http-method POST --uri "https://<cloud-run-url>/pull/$SRC?trigger=schedule" \
-    --oidc-service-account-email scheduler-invoker@<project>.iam.gserviceaccount.com \
-    --attempt-deadline 30m
-done
+gcloud scheduler jobs create http ingest-pull --location europe-central2 \
+  --schedule "0 6 * * *" --time-zone "Europe/Warsaw" \
+  --http-method POST --uri "https://<cloud-run-url>/pull?trigger=schedule" \
+  --oidc-service-account-email scheduler-invoker@<project>.iam.gserviceaccount.com \
+  --attempt-deadline 30m
 ```
 
 Uwaga: SQLite na Cloud Run jest ulotny (znika z instancją) - do produkcji ustawić `DATABASE_URL` na Postgres.

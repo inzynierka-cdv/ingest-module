@@ -3,11 +3,13 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.application.runner import IngestRunner
 from app.config import Settings
+from app.connectors.registry import CONNECTORS
 from app.contracts import load_contracts
 from app.db.session import create_db_engine, init_db
+from app.db.store import SqlRunStore
 from app.http_client import HttpFetcher
-from app.services.runner import IngestRunner
 from app.sinks import LocalSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,11 +46,11 @@ def make_runner(settings: Settings, sink=None, contracts=None, connectors=None) 
 
     return IngestRunner(
         settings=settings,
-        session_factory=init_db(create_db_engine(settings.database_url)),
+        store=SqlRunStore(init_db(create_db_engine(settings.database_url)), settings.run_lock_ttl_s),
         sink=sink or LocalSink(settings.local_sink_dir),
         contracts=contracts or load_contracts(settings.contracts_dir),
         fetcher_factory=fetcher_factory,
-        connectors=connectors,
+        connectors=CONNECTORS if connectors is None else connectors,
     )
 
 

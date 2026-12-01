@@ -1,0 +1,27 @@
+name: ted
+description: >
+  TED search API v3. Active notices performed in Poland or bought by a Polish
+  authority. Pagination is ITERATION; stop when a page is short or the token is gone.
+  The notice title field in expert search is title-proc; the API returns notice-title.
+enabled: true
+connector: ted
+urls:
+  search: https://api.ted.europa.eu/v3/notices/search
+params:
+  query: "(place-of-performance = POL) OR (buyer-country = POL)"
+  scope: ACTIVE
+  limit: 100
+  max_pages: 50
+  fields:
+    - publication-number
+    - publication-date
+    - notice-title
+    - title-proc
+    - buyer-name
+    - buyer-country
+    - place-of-performance
+    - deadline-receipt-request
+    - links
+expected_formats: [json]
+max_bytes: 20971520
+rate_limit_delay_s: 1.0
