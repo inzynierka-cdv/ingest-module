@@ -57,3 +57,53 @@ def test_http_sink_raises_on_error_status():
     sink = HttpSink("https://landing.placeholder.invalid")
     with pytest.raises(SinkError, match="503"):
         sink.put("landing/x", b"body", "text/plain", {"run_id": "r"})
+
+
+class _FakeBlob:
+    def __init__(self, uploads, name, fail=False):
+        self.uploads, self.name, self.fail, self.metadata = uploads, name, fail, None
+
+    def upload_from_string(self, body, content_type, if_generation_match):
+        if self.fail:
+            from google.api_core.exceptions import PreconditionFailed
+
+            raise PreconditionFailed("object exists")
+        self.uploads.append((self.name, body, content_type, self.metadata, if_generation_match))
+
+
+class _FakeBucket:
+    def __init__(self, name, fail=False):
+        self.name, self.fail, self.uploads = name, fail, []
+
+    def blob(self, name):
+        return _FakeBlob(self.uploads, name, self.fail)
+
+
+class _FakeClient:
+    def __init__(self, bucket):
+        self._bucket = bucket
+
+    def bucket(self, name):
+        assert name == self._bucket.name
+        return self._bucket
+
+
+def test_gcs_sink_uploads_create_only_with_metadata():
+    from app.sinks import GcsSink
+
+    bucket = _FakeBucket("p-landing")
+    uri = GcsSink("p-landing", client=_FakeClient(bucket)).put(
+        "landing/xlsx/2026-11-05/file.xlsx", b"PK\x03\x04", "application/octet-stream", {"sha256": "abc"}
+    )
+    assert uri == "gs://p-landing/landing/xlsx/2026-11-05/file.xlsx"
+    assert bucket.uploads == [
+        ("landing/xlsx/2026-11-05/file.xlsx", b"PK\x03\x04", "application/octet-stream", {"sha256": "abc"}, 0)
+    ]
+
+
+def test_gcs_sink_wraps_api_errors():
+    from app.sinks import GcsSink
+
+    sink = GcsSink("p-landing", client=_FakeClient(_FakeBucket("p-landing", fail=True)))
+    with pytest.raises(SinkError, match="gs://p-landing/landing/x"):
+        sink.put("landing/x", b"x", "text/plain", {})
