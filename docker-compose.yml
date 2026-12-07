@@ -2,12 +2,12 @@ services:
   ingest:
     build: .
     ports:
-      - "8080:8080"
+      - "8090:8080"
     env_file:
       - path: .env
         required: false
     environment:
-      SINK: ${SINK:-local}
+      SINK: local
       LOCAL_SINK_DIR: /srv/data/sink
       DATABASE_URL: sqlite:////srv/data/ingest.db
     volumes:
