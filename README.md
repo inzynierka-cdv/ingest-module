@@ -1,6 +1,6 @@
 # ingest-module
 
-Bezstanowy serwis ingestu dla wyszukiwarki grantów MŚP (lewa część [docs/architecture_graph.png](docs/architecture_graph.png)).
+Bezstanowy serwis ingestu dla wyszukiwarki grantów MŚP (lewa część [docs/architecture_graph.png](docs/architecture_graph.png); graf rysuje `docs/architecture_graph.py`, zob. niżej).
 Pobiera surowe pliki ze źródeł zewnętrznych i odkłada je **bez transformacji** do landing zone.
 Normalizacja, statusy naborów, deduplikacja rekordów itd. są w warstwie bronze/silver (inne repo).
 
@@ -13,7 +13,7 @@ system zewn.  --POST /webhooks/{source}-->  |
                                             +--> metadane: watermarks, file_registry, ingest_runs (SQLAlchemy)
 ```
 
-Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). Przy `SINK=gcs` ingest zapisuje do niego bezpośrednio przez API Cloud Storage, a `object_uri` to `gs://...`. Zapis jest tylko-do-utworzenia (`if_generation_match=0`): istniejący obiekt nie jest nadpisywany, a konto `sa-ingest` ma w IAM wyłącznie `roles/storage.objectCreator`. Nowy plik wystawia zdarzenie `OBJECT_FINALIZE` na temat Pub/Sub `landing`, od którego zaczyna się orkiestrator i worker bronze (poza tym repozytorium). `SINK=local` zostawia te same ścieżki w `./data/sink`, do pracy bez dostępu do GCP.
+Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). Przy `SINK=gcs` ingest zapisuje do niego bezpośrednio przez API Cloud Storage, a `object_uri` to `gs://...`. Zapis jest tylko-do-utworzenia (`if_generation_match=0`): istniejący obiekt nie jest nadpisywany, a konto `sa-ingest` ma w IAM wyłącznie `roles/storage.objectCreator`. Nowy plik wystawia zdarzenie `OBJECT_FINALIZE` na temat Pub/Sub `landing-events`, który loader (repo `loader-api`) czyta przez subskrypcję pull i wczytuje do bronze/silver. `SINK=local` zostawia te same ścieżki w `./data/sink`, do pracy bez dostępu do GCP.
 
 ## Źródła (`contracts/*.yaml`)
 
@@ -26,6 +26,7 @@ Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). 
 | `sedia` | `sedia` | strony JSON z SEDIA: granty `type=1` i kaskadowe `type=8`, status planowany + otwarty |
 | `bzp` | `bzp` | strony JSON ogłoszeń BZP (`ContractNotice`) z okna dat |
 | `ted` | `ted` | strony JSON aktywnych ogłoszeń TED dla Polski |
+| `call_page` | `call_pages` | strona każdego otwartego naboru (HTML) z listy `control/call_page_targets.json`, którą loader publikuje w buckecie po odświeżeniu martów; linki `http://` najpierw przez https |
 | `example_push` | — (webhook) | szablon źródła push, domyślnie wyłączony |
 
 Kontrakt opisuje URL-e, parametry, oczekiwane formaty, limit rozmiaru, opóźnienie między requestami
@@ -95,3 +96,10 @@ jest w `deploy/ingest/compose.yaml`; harmonogram `POST /pull?trigger=schedule` u
 ```powershell
 .\.venv\Scripts\python -m pytest
 ```
+
+## Graf architektury
+
+`docs/architecture_graph.png` pokazuje cały potok (ingest → bucket → loader → aplikacja). Źródłem jest
+`docs/architecture_graph.py`: zmień w nim pudełka lub strzałki, uruchom `python docs/architecture_graph.py`
+(zapisuje `docs/architecture_graph.svg`), a PNG wyrenderuj z SVG, np. otwierając go w przeglądarce
+albo przez Playwright w rozdzielczości 3000 × 1500.
