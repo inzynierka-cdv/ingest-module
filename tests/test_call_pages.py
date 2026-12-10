@@ -82,6 +82,35 @@ def test_documents_and_failures_are_recorded_not_landed(settings, targets):
     assert "https://example.test/regulamin.pdf" not in ctx.new_cursor.get("http", {})
 
 
+@respx.mock
+def test_plain_http_links_are_fetched_over_https_and_land_under_the_listed_url(settings, targets):
+    url = "http://www.gov.pl/web/nfosigw/nabor-a"
+    targets([url])
+    plain = respx.get(url).mock(side_effect=httpx.ConnectError("reset by peer"))
+    respx.get("https://www.gov.pl/web/nfosigw/nabor-a").mock(
+        return_value=httpx.Response(200, text=PAGE, headers={"content-type": "text/html", "etag": "v1"})
+    )
+
+    artifacts, ctx = fetch(settings)
+
+    assert [a.source_url for a in artifacts] == [url]
+    assert not plain.called
+    assert ctx.new_cursor["http"]["https://www.gov.pl/web/nfosigw/nabor-a"] == {"etag": "v1"}
+
+
+@respx.mock
+def test_plain_http_falls_back_when_https_fails(settings, targets):
+    url = "http://old.example.test/nabor"
+    targets([url])
+    respx.get("https://old.example.test/nabor").mock(side_effect=httpx.ConnectError("no TLS here"))
+    respx.get(url).mock(return_value=httpx.Response(200, text=PAGE, headers={"content-type": "text/html"}))
+
+    artifacts, ctx = fetch(settings)
+
+    assert [a.source_url for a in artifacts] == [url]
+    assert ctx.fetch_errors == []
+
+
 def test_no_list_yet_is_not_an_error(settings, tmp_path, monkeypatch):
     monkeypatch.setenv("CALL_PAGE_TARGETS", str(tmp_path / "missing.json"))
     get_settings.cache_clear()

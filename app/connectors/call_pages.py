@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlsplit
 
+import httpx
+
 from app.config import get_settings
 from app.connectors.base import FetchContext, FetchFailure, RawArtifact
 from app.domain.filenames import content_type_from_headers, filename_from_url
@@ -81,7 +83,7 @@ class CallPagesConnector:
         for url in urls:
             host = _host(url)
             try:
-                resp = ctx.http.get_conditional(url, ctx.cursor, ctx.new_cursor)
+                fetched, resp = _get(ctx, url)
             except FetchError as exc:
                 ctx.fetch_errors.append(FetchFailure(url, page_filename(url), str(exc), host))
                 continue
@@ -91,7 +93,7 @@ class CallPagesConnector:
             content_type = resp.headers.get("content-type", "")
             if "html" not in content_type.lower():
                 # A link straight to a PDF or a document: not a page, and not this source's format
-                ctx.new_cursor.get("http", {}).pop(url, None)
+                ctx.new_cursor.get("http", {}).pop(fetched, None)
                 ctx.fetch_errors.append(FetchFailure(url, page_filename(url), f"not an HTML page: {content_type}", host))
                 continue
             yield RawArtifact(
@@ -104,6 +106,21 @@ class CallPagesConnector:
                 dataset=host,
                 meta={"final_url": str(resp.url)},
             )
+
+
+def _get(ctx: FetchContext, url: str) -> tuple[str, httpx.Response | None]:
+    """Conditional GET; a plain-http link is tried over https first.
+
+    Listings still link some pages over http, and www.gov.pl resets those connections while serving the
+    same page over https. The http URL stays the fallback for sites without TLS.
+    """
+    if url.startswith("http://"):
+        secure = "https://" + url.removeprefix("http://")
+        try:
+            return secure, ctx.http.get_conditional(secure, ctx.cursor, ctx.new_cursor)
+        except FetchError as exc:
+            log.info("call_pages: %s failed over https (%s), trying http", url, exc)
+    return url, ctx.http.get_conditional(url, ctx.cursor, ctx.new_cursor)
 
 
 def _host(url: str) -> str:
