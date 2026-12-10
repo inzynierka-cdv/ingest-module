@@ -59,6 +59,7 @@ def test_mfipr_xlsx_lands_index_and_each_workbook(settings):
         "NABORY_Regionalne.xlsx",
     ]
     assert all(a.format in {"html", "xlsx"} for a in artifacts)
+    assert [a.meta.get("page_url") for a in artifacts if a.format == "xlsx"] == [index, index]
     assert gone.call_count == 0
 
 
@@ -126,3 +127,4 @@ def test_feng_downloads_current_xlsx_per_dataset(settings):
         artifacts = list(FengConnector().fetch(_ctx(contract, client)))
     assert [a.dataset for a in artifacts] == ["feng_harmonogram", "feng_paih"]
     assert all(a.format == "xlsx" for a in artifacts)
+    assert [a.meta["page_url"] for a in artifacts] == [page, paih]

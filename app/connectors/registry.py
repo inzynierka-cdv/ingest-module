@@ -1,4 +1,5 @@
 from app.connectors.bzp import BzpConnector
+from app.connectors.call_pages import CallPagesConnector
 from app.connectors.feng import FengConnector
 from app.connectors.govpl import GovplConnector
 from app.connectors.mfipr_portal import MfiprPortalConnector
@@ -14,4 +15,5 @@ CONNECTORS: dict[str, type] = {
     "sedia": SediaConnector,
     "bzp": BzpConnector,
     "ted": TedConnector,
+    "call_pages": CallPagesConnector,
 }

@@ -54,4 +54,7 @@ class MfiprXlsxConnector:
                 format="xlsx",
                 content_type=content_type_from_headers(resp.headers, "xlsx"),
                 source_url=url,
+                # Rows of a workbook rarely link a page of their own: the loader links them to this one,
+                # where a person can see the call, instead of a download of the whole workbook
+                meta={"page_url": str(index.url)},
             )

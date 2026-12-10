@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     landing_auth_token: str | None = None
     # Off until a real bucket exists. Pull still writes a *.landing.json PUT descriptor.
     landing_dispatch: bool = False
+    # call_page: where the loader's list of call pages is read from. Empty: gs://GCS_BUCKET/control/...
+    # from the contract; locally a JSON file path ({"urls": [...]}).
+    call_page_targets: str | None = None
     # Root for SINK=local; objects are written under landing/ and quarantine/ inside it.
     local_sink_dir: Path = Path("./data/sink")
 
