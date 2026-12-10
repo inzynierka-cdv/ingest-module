@@ -1,0 +1,20 @@
+name: call_page
+description: >
+  The page of every open call, on whatever site the listing links to. The loader publishes the URLs
+  (control/call_page_targets.json in the landing bucket) after each mart refresh; each page lands as
+  raw HTML and the loader extracts its text. Conditional GETs skip pages that did not change.
+enabled: true
+connector: call_pages
+params:
+  # {bucket} is GCS_BUCKET; locally CALL_PAGE_TARGETS can point at a file instead
+  targets: "gs://{bucket}/control/call_page_targets.json"
+  # The EU Funding & Tenders portal renders in the browser; the SEDIA API already gives the description
+  skip_hosts:
+    - ec.europa.eu
+    # PARP answers scripts with an Incapsula challenge page; funduszeunijne.gov.pl lists the same calls
+    - www.parp.gov.pl
+    - fers.parp.gov.pl
+  max_pages: 500
+expected_formats: [html]
+max_bytes: 10485760
+rate_limit_delay_s: 1.0

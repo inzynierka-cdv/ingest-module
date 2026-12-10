@@ -59,4 +59,6 @@ class FengConnector:
             content_type=content_type_from_headers(resp.headers, "xlsx"),
             source_url=url,
             dataset=dataset,
+            # The schedule's page, where rows without a link of their own send the user (not the file)
+            meta={"page_url": str(page.url)},
         )
