@@ -10,6 +10,7 @@ from app.application.ports import SecretSource
 from app.application.runner import IngestRunner
 from app.bootstrap import build_runner
 from app.config import get_settings
+from app.domain.errors import SourceNotFound, SourceUnavailable
 from app.domain.webhooks import verify_signature
 
 
@@ -42,10 +43,21 @@ def create_app(runner: IngestRunner | None = None, secrets: SecretSource | None 
 
     @app.post("/pull", dependencies=[Depends(require_token)])
     async def pull(
+        source: list[str] | None = Query(
+            default=None, description="Source to pull; repeat to pull several, one after another."
+        ),
+        all_sources: bool = Query(default=False, description="Pull every enabled source with a connector."),
         trigger: Literal["schedule", "manual"] = Query(default="manual"),
         current: IngestRunner = Depends(get_runner),
     ) -> JSONResponse:
-        result = await run_in_threadpool(current.pull_all, trigger)
+        if all_sources == bool(source):
+            raise HTTPException(status_code=422, detail="pass either source=<name> (repeatable) or all_sources=true")
+        try:
+            result = await run_in_threadpool(current.pull_many, None if all_sources else source, trigger)
+        except SourceNotFound as exc:
+            raise HTTPException(status_code=404, detail=f"unknown source {exc.args[0]!r}") from exc
+        except SourceUnavailable as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         # Non-2xx when any source failed so Cloud Scheduler records the failure and retries.
         return JSONResponse(result, status_code=502 if result["status"] == "failed" else 200)
 

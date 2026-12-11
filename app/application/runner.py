@@ -64,7 +64,8 @@ class IngestRunner:
             raise SourceNotFound(source)
         return found
 
-    def pull(self, source: str, trigger: str = "manual") -> dict[str, Any]:
+    def pullable(self, source: str) -> tuple[SourceContract, ConnectorFactory]:
+        """The source's contract and connector, or why it cannot be pulled."""
         contract = self.contract(source)
         if not contract.enabled:
             raise SourceUnavailable(f"source {source!r} is disabled")
@@ -73,7 +74,10 @@ class IngestRunner:
         connector_cls = self.connectors.get(contract.connector)
         if connector_cls is None:
             raise SourceUnavailable(f"unknown connector {contract.connector!r}")
+        return contract, connector_cls
 
+    def pull(self, source: str, trigger: str = "manual") -> dict[str, Any]:
+        contract, connector_cls = self.pullable(source)
         run = self.store.start_run(source, trigger)
         stats = RunStats()
         used_names: set[str] = set()
@@ -95,13 +99,23 @@ class IngestRunner:
         return self._finish_run(run, stats, error, new_cursor=ctx.new_cursor if ctx else None)
 
     def pull_all(self, trigger: str = "manual") -> dict[str, Any]:
-        """Pull every enabled source. One locked or failed source does not stop the others."""
+        """Pull every enabled source that has a connector."""
+        return self.pull_many(None, trigger)
+
+    def pull_many(self, sources: list[str] | None, trigger: str = "manual") -> dict[str, Any]:
+        """Pull the named sources one after another, or every pullable one when sources is None.
+
+        Named sources are checked before any run starts, so a typo fails the request instead of half of it.
+        Once runs start, one locked or failed source does not stop the others.
+        """
+        if sources is None:
+            names = [name for name in self.contracts if self._is_pullable(name)]
+        else:
+            names = list(dict.fromkeys(sources))
+            for name in names:
+                self.pullable(name)
         results: list[dict[str, Any]] = []
-        for name, contract in self.contracts.items():
-            if not contract.enabled or not contract.connector:
-                continue
-            if contract.connector not in self.connectors:
-                continue
+        for name in names:
             try:
                 results.append(self.pull(name, trigger))
             except IngestError as exc:
@@ -111,6 +125,13 @@ class IngestRunner:
             "sink": self.settings.sink,
             "sources": results,
         }
+
+    def _is_pullable(self, source: str) -> bool:
+        try:
+            self.pullable(source)
+        except IngestError:
+            return False
+        return True
 
     def push(
         self,
