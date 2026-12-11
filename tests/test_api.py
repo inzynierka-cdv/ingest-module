@@ -34,7 +34,7 @@ def test_pull_and_get_run(runner):
         if name != "xlsx":
             runner.contracts[name] = contract.model_copy(update={"enabled": False})
     with TestClient(create_app(runner)) as client:
-        pulled = client.post("/pull")
+        pulled = client.post("/pull", params={"all_sources": "true"})
         assert pulled.status_code == 200
         payload = pulled.json()
         assert payload["status"] == "success"
@@ -51,7 +51,7 @@ def test_pull_skips_disabled_and_push_only(runner):
     for name, contract in list(runner.contracts.items()):
         runner.contracts[name] = contract.model_copy(update={"enabled": False})
     with TestClient(create_app(runner)) as client:
-        response = client.post("/pull")
+        response = client.post("/pull", params={"all_sources": "true"})
     assert response.status_code == 200
     assert response.json()["status"] == "success"
     assert response.json()["sources"] == []
@@ -61,7 +61,7 @@ def test_bearer_token_required(settings):
     locked = settings.model_copy(update={"ingest_api_token": "s3cret"})
     runner = make_runner(locked)
     with TestClient(create_app(runner)) as client:
-        assert client.post("/pull").status_code == 401
+        assert client.post("/pull", params={"all_sources": "true"}).status_code == 401
         assert client.get("/runs").status_code == 401
         ok_headers = {"Authorization": "Bearer s3cret"}
         # source is valid but we don't mock HTTP; unknown token already covered
@@ -110,9 +110,65 @@ def test_failed_pull_returns_502(settings):
 
     runner = make_runner(settings, connectors={"mfipr_xlsx": Boom})
     with TestClient(create_app(runner)) as client:
-        response = client.post("/pull")
+        response = client.post("/pull", params={"all_sources": "true"})
     assert response.status_code == 502
     body = response.json()
     assert body["status"] == "failed"
     assert body["sources"][0]["source"] == "xlsx"
     assert "upstream down" in body["sources"][0]["error"]
+
+
+def recording_runner(settings, pulled: list[str]):
+    """Runner whose xlsx, portal and feng connectors land nothing and record which source ran."""
+
+    class Quiet:
+        def fetch(self, ctx):
+            pulled.append(ctx.contract.name)
+            return iter(())
+
+    return make_runner(settings, connectors={name: Quiet for name in ("mfipr_xlsx", "mfipr_portal", "feng")})
+
+
+def test_pull_one_source(settings):
+    pulled: list[str] = []
+    with TestClient(create_app(recording_runner(settings, pulled))) as client:
+        response = client.post("/pull", params={"source": "portal", "trigger": "schedule"})
+    assert response.status_code == 200
+    assert [item["source"] for item in response.json()["sources"]] == ["portal"]
+    assert pulled == ["portal"]
+
+
+def test_pull_repeated_source_runs_each_once_in_order(settings):
+    pulled: list[str] = []
+    with TestClient(create_app(recording_runner(settings, pulled))) as client:
+        response = client.post("/pull", params=[("source", "feng"), ("source", "xlsx"), ("source", "feng")])
+    assert response.status_code == 200
+    assert pulled == ["feng", "xlsx"]
+
+
+def test_pull_all_sources_runs_every_pullable_source(settings):
+    pulled: list[str] = []
+    with TestClient(create_app(recording_runner(settings, pulled))) as client:
+        response = client.post("/pull", params={"all_sources": "true"})
+    assert response.status_code == 200
+    assert sorted(pulled) == ["feng", "portal", "xlsx"]
+
+
+def test_pull_needs_exactly_one_of_source_and_all_sources(settings):
+    pulled: list[str] = []
+    with TestClient(create_app(recording_runner(settings, pulled))) as client:
+        assert client.post("/pull").status_code == 422
+        assert client.post("/pull", params={"all_sources": "false"}).status_code == 422
+        assert client.post("/pull", params={"all_sources": "true", "source": "xlsx"}).status_code == 422
+    assert pulled == []
+
+
+def test_pull_rejects_unknown_or_unpullable_source_before_running_any(settings):
+    pulled: list[str] = []
+    with TestClient(create_app(recording_runner(settings, pulled))) as client:
+        unknown = client.post("/pull", params=[("source", "xlsx"), ("source", "nope")])
+        assert unknown.status_code == 404
+        assert "'nope'" in unknown.json()["detail"]
+        assert client.post("/pull", params={"source": "example_push"}).status_code == 409  # disabled
+        assert client.post("/pull", params={"source": "bzp"}).status_code == 409  # no connector registered
+    assert pulled == []

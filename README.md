@@ -7,7 +7,7 @@ Normalizacja, statusy naborów, deduplikacja rekordów itd. są w warstwie bronz
 Warstwy w `app/`: `domain` (reguły bez I/O), `application` (przebieg pull/push przez porty), `db` i `sinks` (adaptery), `api` (FastAPI). Składanie zależności jest w `bootstrap.py`.
 
 ```
-cron (vm-ingest) --POST /pull--> ingest --GET/POST--> wszystkie włączone źródła
+cron (vm-ingest) --POST /pull?source=...--> ingest --GET/POST--> wybrane albo wszystkie włączone źródła
 system zewn.  --POST /webhooks/{source}-->  |
                                             +--> gs://{BUCKET_NAME}/landing/{source}/{data}/{plik}
                                             +--> metadane: watermarks, file_registry, ingest_runs (SQLAlchemy)
@@ -62,7 +62,8 @@ albo `docker compose up --build` (dane w `./data`).
 | endpoint | opis |
 |---|---|
 | `GET /health` | status + lista źródeł |
-| `POST /pull?trigger=schedule\|manual` | jeden przebieg wszystkich włączonych źródeł; 200 (`success`/`partial`), 502 gdy którekolwiek źródło ma `failed` |
+| `POST /pull?source=<nazwa>&trigger=schedule\|manual` | przebieg wybranych źródeł; `source` można powtórzyć (`?source=xlsx&source=feng`), źródła idą po kolei; 200 (`success`/`partial`), 502 gdy którekolwiek ma `failed`, 404 dla nieznanego źródła, 409 dla wyłączonego lub bez konektora (wtedy nic się nie uruchamia) |
+| `POST /pull?all_sources=true&trigger=...` | przebieg wszystkich włączonych źródeł z konektorem; trzeba podać dokładnie jedno z `source` i `all_sources`, inaczej 422 |
 | `POST /webhooks/{source}` | body zapisywane as-is; wymaga `X-Signature: sha256=<hmac_sha256(secret, body)>`, opcjonalnie `X-Filename` |
 | `GET /runs?source=&limit=` | dziennik przebiegów |
 | `GET /runs/{id}` | przebieg + pliki z rejestru |
@@ -89,7 +90,7 @@ Lokalnie przy `SINK=gcs` dane logowania z `gcloud auth application-default login
 Push na `main` uruchamia [.github/workflows/deploy.yml](.github/workflows/deploy.yml): wspólny workflow z repo
 `inzynierka-cdv/deploy` buduje obraz, wypycha go do Artifact Registry i przez SSH (IAP) wywołuje na VM-ce
 `deploy.sh ingest <sha>`. Konfiguracja kontenera (`SINK=gcs`, `BUCKET_NAME`, `INGEST_API_TOKEN`, SQLite na wolumenie)
-jest w `deploy/ingest/compose.yaml`; harmonogram `POST /pull?trigger=schedule` uruchamia kontener `cron` z tego samego repo.
+jest w `deploy/ingest/compose.yaml`; harmonogram (`ingest/crontab`) uruchamia kontener `cron` z tego samego repo.
 
 ## Testy
 
