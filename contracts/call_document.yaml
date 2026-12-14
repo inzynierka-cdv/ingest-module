@@ -1,0 +1,24 @@
+name: call_document
+description: >
+  The regulamin and the criteria of every open call, as PDF or DOCX. The loader picks them from the documents
+  the call pages list and publishes the URLs (control/call_document_targets.json in the landing bucket) after
+  each mart refresh; each lands as the file the server sent and the loader reads its text. A URL is fetched
+  once and checked again after refetch_days: amended regulations come as new files.
+enabled: true
+connector: call_documents
+params:
+  # {bucket} is GCS_BUCKET; locally CALL_DOCUMENT_TARGETS can point at a file instead
+  targets: "gs://{bucket}/control/call_document_targets.json"
+  # Same hosts as call_page: PARP answers scripts with an Incapsula challenge page
+  skip_hosts:
+    - ec.europa.eu
+    - www.parp.gov.pl
+    - fers.parp.gov.pl
+  max_documents: 600
+  refetch_days: 30
+expected_formats: [pdf, docx]
+# Institutions upload one document once per call, under a new address each time: the same bytes from another URL land
+# as a copy, so the loader knows the text of every listed URL
+dedupe: content_and_url
+max_bytes: 26214400
+rate_limit_delay_s: 1.0

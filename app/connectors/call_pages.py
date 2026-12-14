@@ -46,14 +46,14 @@ def read_targets(location: str) -> list[str]:
     return [url for url in urls if isinstance(url, str) and url.startswith(("http://", "https://"))]
 
 
-def targets_location(params: dict[str, Any]) -> str:
+def targets_location(params: dict[str, Any], override: str | None, default: str) -> str:
     """The env override wins (local runs read a file); otherwise the contract's path in the landing bucket."""
+    if override:
+        return override
     settings = get_settings()
-    if settings.call_page_targets:
-        return settings.call_page_targets
-    template = params.get("targets", "gs://{bucket}/control/call_page_targets.json")
+    template = params.get("targets", default)
     if "{bucket}" in template and not settings.gcs_bucket:
-        raise TargetsUnavailable("GCS_BUCKET is not set and CALL_PAGE_TARGETS gives no file")
+        raise TargetsUnavailable(f"GCS_BUCKET is not set and no local file is given for {template}")
     return template.format(bucket=settings.gcs_bucket)
 
 
@@ -68,7 +68,10 @@ class CallPagesConnector:
     def fetch(self, ctx: FetchContext) -> Iterator[RawArtifact]:
         params = ctx.contract.params
         try:
-            targets = read_targets(targets_location(params))
+            location = targets_location(
+                params, get_settings().call_page_targets, "gs://{bucket}/control/call_page_targets.json"
+            )
+            targets = read_targets(location)
         except TargetsUnavailable as exc:
             # The loader has not published a list yet: nothing to do, and nothing went wrong
             log.warning("call_pages: no targets (%s)", exc)

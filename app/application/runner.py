@@ -216,14 +216,17 @@ class IngestRunner:
             except SinkError as exc:
                 status, error = "failed", f"quarantine write failed: {exc}; reason: {reason}"
                 stats.failed += 1
-        elif self._already_landed(source, sha256):
+        elif self._already_landed(contract, sha256, artifact.source_url):
             status = "skipped_duplicate"
             stats.skipped += 1
         else:
             path = object_path(LANDING, source, day, name)
+            # Under content_and_url the same bytes from another URL land again, as a copy: the registry keeps one
+            # "landed" row per content
+            copy = contract.dedupe == "content_and_url" and self.store.already_landed(source, sha256)
             try:
                 object_uri = self.sink.put(path, artifact.body, artifact.content_type, metadata)
-                status = "landed"
+                status = "landed_copy" if copy else "landed"
                 stats.landed += 1
             except SinkError as exc:
                 status, error = "failed", str(exc)
@@ -263,8 +266,10 @@ class IngestRunner:
         self.store.save_fetch_failures(run, ctx.fetch_errors)
         stats.fetch_failed += len(ctx.fetch_errors)
 
-    def _already_landed(self, source: str, sha256: str) -> bool:
-        return self.store.already_landed(source, sha256)
+    def _already_landed(self, contract: SourceContract, sha256: str, source_url: str | None) -> bool:
+        if contract.dedupe == "content_and_url" and source_url:
+            return self.store.already_landed(contract.name, sha256, source_url)
+        return self.store.already_landed(contract.name, sha256)
 
     def _finish_run(
         self,

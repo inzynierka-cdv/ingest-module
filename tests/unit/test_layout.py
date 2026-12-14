@@ -20,6 +20,13 @@ def test_unique_name_suffixes_collisions_only():
     assert unique_name("b.xlsx", used) == "b.xlsx"
 
 
+def test_unique_name_ignores_case():
+    # Two documents of one run, seen on 2026-12-14: one file on a case-insensitive local disk
+    used: set[str] = set()
+    assert unique_name("regulamin_wyboru_projektow.docx", used) == "regulamin_wyboru_projektow.docx"
+    assert unique_name("Regulamin_wyboru_projektow.docx", used) == "Regulamin_wyboru_projektow_1.docx"
+
+
 def test_stored_filename_prefixes_utc_timestamp():
     started = datetime(2026, 11, 5, 8, 9, 7, tzinfo=timezone.utc)
     assert stored_filename(started, "Nabór.xlsx", set()) == "20261105T080907Z_Nabor.xlsx"

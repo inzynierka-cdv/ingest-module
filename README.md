@@ -27,6 +27,7 @@ Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). 
 | `bzp` | `bzp` | strony JSON ogłoszeń BZP (`ContractNotice`) z okna dat |
 | `ted` | `ted` | strony JSON aktywnych ogłoszeń TED dla Polski |
 | `call_page` | `call_pages` | strona każdego otwartego naboru (HTML) z listy `control/call_page_targets.json`, którą loader publikuje w buckecie po odświeżeniu martów; linki `http://` najpierw przez https |
+| `call_document` | `call_documents` | regulamin i kryteria otwartych naborów (PDF, DOCX) z listy `control/call_document_targets.json` od loadera; format po sygnaturze pliku, nie po `Content-Type`; URL pobierany raz i sprawdzany ponownie po `refetch_days` (data w kursorze, `fetched`), bo zmieniony regulamin to zwykle nowy plik; `dedupe: content_and_url`: te same bajty spod innego URL-a lądują jeszcze raz jako kopia (`landed_copy`), bo instytucje wgrywają jeden dokument osobno do każdego naboru |
 | `example_push` | — (webhook) | szablon źródła push, domyślnie wyłączony |
 
 Kontrakt opisuje URL-e, parametry, oczekiwane formaty, limit rozmiaru, opóźnienie między requestami

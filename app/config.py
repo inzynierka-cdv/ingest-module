@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     # call_page: where the loader's list of call pages is read from. Empty: gs://GCS_BUCKET/control/...
     # from the contract; locally a JSON file path ({"urls": [...]}).
     call_page_targets: str | None = None
+    # call_document: the same for the loader's list of call documents (regulamin, criteria)
+    call_document_targets: str | None = None
     # Root for SINK=local; objects are written under landing/ and quarantine/ inside it.
     local_sink_dir: Path = Path("./data/sink")
 

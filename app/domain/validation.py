@@ -1,4 +1,6 @@
+import io
 import json
+import zipfile
 
 from app.domain.artifacts import RawArtifact
 from app.domain.contracts import SourceContract
@@ -6,6 +8,27 @@ from app.domain.contracts import SourceContract
 XLSX_MAGIC = b"PK\x03\x04"
 XLS_MAGIC = b"\xd0\xcf\x11\xe0"
 PDF_MAGIC = b"%PDF"
+ZIP_MAGIC = b"PK\x03\x04"
+
+
+def is_docx(body: bytes) -> bool:
+    """A Word document: a ZIP whose list of members has word/document.xml. Reads the list, not the members."""
+    if not body.startswith(ZIP_MAGIC):
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            return "word/document.xml" in archive.namelist()
+    except (zipfile.BadZipFile, ValueError):
+        return False
+
+
+def sniff_document(body: bytes) -> str | None:
+    """pdf or docx by the bytes themselves, whatever the server's Content-Type says; None for anything else."""
+    if body.startswith(PDF_MAGIC):
+        return "pdf"
+    if is_docx(body):
+        return "docx"
+    return None
 
 # Bot-protection / challenge pages served with HTTP 200 instead of the real content.
 DEFAULT_BLOCKED_MARKERS = (
@@ -35,6 +58,8 @@ def validate_artifact(artifact: RawArtifact, contract: SourceContract) -> str | 
         return "xls body does not start with OLE2 signature"
     if fmt == "pdf" and not body.startswith(PDF_MAGIC):
         return "pdf body does not start with %PDF"
+    if fmt == "docx" and not is_docx(body):
+        return "docx body is not a ZIP with word/document.xml"
     if fmt == "json":
         try:
             json.loads(body)
