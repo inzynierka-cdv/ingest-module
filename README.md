@@ -20,7 +20,7 @@ Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). 
 | source | konektor | co ląduje |
 |---|---|---|
 | `xlsx` | `mfipr_xlsx` | strona `aktualne-nabory` (HTML) + każdy podlinkowany `.xlsx` MFiPR |
-| `portal` | `mfipr_portal` | kolejne strony partiala HTML z `FiltersSurface/GetNabory` (domyślnie MŚP, planowane + aktualne) |
+| `portal` | `mfipr_portal` | nabory planowane i aktualne z `FiltersSurface/GetNabory`, osobno dla każdego typu beneficjenta (fasety, niżej) |
 | `feng` | `feng` | aktualny XLSX harmonogramu FENG oraz harmonogramu grantów FENG PAIH |
 | `govpl` | `govpl` | strony naborów NFOŚiGW i MRiRW; z listingu gov.pl także linki `div.title` |
 | `sedia` | `sedia` | strony JSON z SEDIA: granty `type=1` i kaskadowe `type=8`, status planowany + otwarty |
@@ -31,6 +31,17 @@ Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). 
 
 Kontrakt opisuje URL-e, parametry, oczekiwane formaty, limit rozmiaru, opóźnienie między requestami
 i (opcjonalnie) konfigurację webhooka. Nowe źródło pull = nowy plik YAML + klasa w `app/connectors/` zarejestrowana w `registry.py`.
+
+**Fasety portalu (facet harvesting).** Lista naborów portalu nie mówi, kto może składać wnioski, ale wyszukiwarka
+filtruje po typie beneficjenta.
+- **Wyszukiwanie.** Konektor `portal` czyta wartości grupy filtra ze strony wyszukiwarki (`facets` w kontrakcie, grupa
+  3756) i szuka osobno dla każdej wartości.
+- **Zapis.** Wszystkie strony wyników jednej wartości lądują jako jeden plik, czyli pełna lista tej wartości
+  (`getnabory_<grupa>-<wartość>.html`). Metadane pliku to `facet`, `facet_value`, `facet_label` i `results`.
+- **Kompletność.** Jeśli dla którejkolwiek wartości grupy liczba zebranych linków różni się od liczby, którą podaje
+  portal, nie ląduje nic z tej grupy. Niepełna lista odebrałaby loaderowi typy naborów, których na niej zabrakło.
+- **Koszt.** To ok. 260 zapytań na przebieg (ok. 13 min przy 1 s przerwy).
+- **Wyłączenie.** Pusta lista `facets` wraca do pobierania stronami.
 
 ## Zasady zapisu
 

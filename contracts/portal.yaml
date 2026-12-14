@@ -8,15 +8,20 @@ urls:
   page: https://www.funduszeunijne.gov.pl/strony/skorzystaj/nabory/
   ajax: https://www.funduszeunijne.gov.pl/umbraco/surface/FiltersSurface/GetNabory
 params:
-  # Hash segments as built by the page's filtersState():
-  #   3756=657   beneficiary: micro, small and medium enterprises
+  # Hash segments as built by the page's filtersState(). Within a group the values add up, groups narrow down:
   #   3762=1197  status: planned
   #   3762=1198  status: open
+  #   3756=657   beneficiary: micro, small and medium enterprises (one value of the facet below)
   #   10502=3740 programme: FENG (add to narrow down)
   filters:
-    - "3756=657"
     - "3762=1197"
     - "3762=1198"
+  # Facet harvesting: every value of the group the search page lists (about 70 beneficiary types) is a search of
+  # its own with the filters above, landed as one file per value. Together the files say who each call is for;
+  # the loader turns them into facts. About 260 requests a run.
+  facets:
+    - group: "3756"
+      name: beneficiary
   type_of_date: Data ostatniej publikacji
   partial_name: MIRNaboryWnioskow2Items
   ct_result_pages_alias: MIRNaboryWnioskow
