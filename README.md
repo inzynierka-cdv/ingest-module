@@ -50,6 +50,10 @@ filtruje po typie beneficjenta.
   `source`, `source_url`, `format`, `dataset`, `original_filename`.
 - **Kwarantanna**: plik, który nie przejdzie sanity checku (puste body, za duży, zły format, brak sygnatury ZIP w XLSX,
   strona Incapsula/Cloudflare zamiast treści), idzie do `quarantine/{source}/{date}/...` + `*.error.json`.
+- **PARP**: `www.parp.gov.pl` i `fers.parp.gov.pl` są w `skip_hosts` stron i dokumentów naborów. Sprawdzone 15.12.2026:
+  każdy adres, także `robots.txt`, `sitemap.xml`, pliki `/storage/...` i `/api/...`, zwraca skryptowi 212-bajtowe
+  wyzwanie Incapsula (JavaScript). Ochrony przed botami nie obchodzimy. Nabory PARP przychodzą z portalu FE
+  (`portal`) i harmonogramów (`xlsx`, `feng`), a ich regulaminy da się czytać tylko z kopii na innych hostach.
 - **Przyrostowość**: sha256 każdego pliku w `file_registry`; ta sama treść dla źródła ląduje tylko raz (`skipped_duplicate`).
   Pliki pobierane są warunkowo (`If-None-Match` / `If-Modified-Since` z kursora watermarka) -> `files_not_modified`.
 - **Błędy**: martwy link pojedynczego pliku = rekord `fetch_failed` i status przebiegu `partial`; błąd zapisu do sinka
