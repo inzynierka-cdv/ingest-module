@@ -10,12 +10,14 @@ QUARANTINE = "quarantine"
 
 
 def unique_name(name: str, used: set[str]) -> str:
+    """A name not used yet in this run, ignoring case: a local sink on Windows or macOS would write
+    Regulamin.docx and regulamin.docx to one file."""
     candidate, n = name, 1
-    while candidate in used:
+    while candidate.lower() in used:
         path = PurePosixPath(name)
         candidate = f"{path.stem}_{n}{path.suffix}"
         n += 1
-    used.add(candidate)
+    used.add(candidate.lower())
     return candidate
 
 
@@ -44,7 +46,10 @@ def artifact_metadata(source: str, run_id: str, sha256: str, artifact: RawArtifa
 def forget_http_validator(cursor: dict[str, Any] | None, url: str | None) -> None:
     """Drop a conditional-GET validator so the next run fetches the URL again.
 
-    A missing ``http`` key is left untouched: ``dict.get`` returns a throwaway mapping.
+    Also drops the URL's ``fetched`` date (connectors that fetch a URL once per a number of days, such as
+    call_documents), so a quarantined download is retried by the next run, not weeks later.
+    A missing key is left untouched: ``dict.get`` returns a throwaway mapping.
     """
     if cursor and url:
         cursor.get("http", {}).pop(url, None)
+        cursor.get("fetched", {}).pop(url, None)

@@ -61,15 +61,15 @@ class SqlRunStore:
             session.commit()
             return OpenRun(id=run.id, source=source, started_at=started_at)
 
-    def already_landed(self, source: str, sha256: str) -> bool:
+    def already_landed(self, source: str, sha256: str, source_url: str | None = None) -> bool:
+        """The content was landed for the source; with source_url, landed (or copied) from that URL."""
+        conditions = [FileRecord.source == source, FileRecord.sha256 == sha256]
+        if source_url is None:
+            conditions.append(FileRecord.status == "landed")
+        else:
+            conditions += [FileRecord.status.in_(("landed", "landed_copy")), FileRecord.source_url == source_url]
         with self.session_factory() as session:
-            return session.scalar(
-                select(FileRecord.id).where(
-                    FileRecord.source == source,
-                    FileRecord.sha256 == sha256,
-                    FileRecord.status == "landed",
-                )
-            ) is not None
+            return session.scalar(select(FileRecord.id).where(*conditions).limit(1)) is not None
 
     def save_file(self, draft: StoredFile) -> None:
         with self.session_factory() as session:

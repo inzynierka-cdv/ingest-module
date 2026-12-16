@@ -6,10 +6,11 @@ from urllib.parse import unquote, urlparse
 
 _EXT_FORMATS = {
     ".xlsx": "xlsx", ".xls": "xls", ".csv": "csv", ".json": "json", ".xml": "xml",
-    ".html": "html", ".htm": "html", ".pdf": "pdf",
+    ".html": "html", ".htm": "html", ".pdf": "pdf", ".docx": "docx",
 }
 _CONTENT_TYPE_FORMATS = (
     ("spreadsheetml", "xlsx"),
+    ("wordprocessingml", "docx"),
     ("ms-excel", "xls"),
     ("text/csv", "csv"),
     ("json", "json"),
@@ -25,6 +26,7 @@ FORMAT_CONTENT_TYPES = {
     "xml": "application/xml",
     "html": "text/html; charset=utf-8",
     "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "bin": "application/octet-stream",
 }
 

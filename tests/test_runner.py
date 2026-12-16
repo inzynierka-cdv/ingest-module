@@ -56,7 +56,7 @@ def test_unique_conflict_counts_as_skip(runner, monkeypatch):
     _xlsx_mocks()
     first = runner.pull("xlsx")
     assert first["files_landed"] == 3
-    monkeypatch.setattr(runner, "_already_landed", lambda _source, _sha: False)
+    monkeypatch.setattr(runner, "_already_landed", lambda _contract, _sha, _url: False)
     second = runner.pull("xlsx")
     assert second["status"] == "success"
     assert second["files_landed"] == 0
@@ -156,6 +156,36 @@ def test_webhook_push_lands_payload(runner):
     assert result["status"] == "success"
     assert result["files_landed"] == 1
     assert result["files"][0]["object_path"].startswith("landing/example_push/")
+
+
+@respx.mock
+def test_same_bytes_from_a_new_url_land_as_a_copy_when_the_contract_asks(runner, tmp_path, monkeypatch):
+    # Institutions upload one criteria PDF once per call; the loader must learn that each URL serves it
+    from app.config import get_settings
+
+    urls = ["https://a.test/media/1/kryteria.pdf", "https://a.test/media/2/kryteria.pdf"]
+    targets = tmp_path / "documents.json"
+    targets.write_text('{"urls": ["%s", "%s"]}' % tuple(urls), encoding="utf-8")
+    monkeypatch.setenv("CALL_DOCUMENT_TARGETS", str(targets))
+    get_settings.cache_clear()
+    for url in urls:
+        respx.get(url).mock(return_value=httpx.Response(200, content=b"%PDF-1.7 same bytes"))
+    respx.get("https://a.test/robots.txt").mock(return_value=httpx.Response(404))
+    contract = runner.contracts["call_document"]
+    try:
+        first = runner.pull("call_document")
+        # Fetched again (no longer fresh): the same bytes from the same URLs are plain duplicates
+        runner.contracts["call_document"] = contract.model_copy(update={"params": {**contract.params, "refetch_days": 0}})
+        second = runner.pull("call_document")
+    finally:
+        get_settings.cache_clear()
+
+    assert [(f["source_url"], f["status"]) for f in first["files"]] == [
+        (urls[0], "landed"),
+        (urls[1], "landed_copy"),
+    ]
+    assert first["files_landed"] == 2
+    assert {f["status"] for f in second["files"]} == {"skipped_duplicate"}
 
 
 def test_landed_unique_index_on_source_hash(runner):

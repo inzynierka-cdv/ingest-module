@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.connectors.base import FetchContext, FetchFailure, RawArtifact
 from app.domain.filenames import content_type_from_headers, filename_from_url
 from app.http_client import FetchError
+from app.robots import RobotsPolicy
 
 log = logging.getLogger(__name__)
 
@@ -46,15 +47,25 @@ def read_targets(location: str) -> list[str]:
     return [url for url in urls if isinstance(url, str) and url.startswith(("http://", "https://"))]
 
 
-def targets_location(params: dict[str, Any]) -> str:
+def targets_location(params: dict[str, Any], override: str | None, default: str) -> str:
     """The env override wins (local runs read a file); otherwise the contract's path in the landing bucket."""
+    if override:
+        return override
     settings = get_settings()
-    if settings.call_page_targets:
-        return settings.call_page_targets
-    template = params.get("targets", "gs://{bucket}/control/call_page_targets.json")
+    template = params.get("targets", default)
     if "{bucket}" in template and not settings.gcs_bucket:
-        raise TargetsUnavailable("GCS_BUCKET is not set and CALL_PAGE_TARGETS gives no file")
+        raise TargetsUnavailable(f"GCS_BUCKET is not set and no local file is given for {template}")
     return template.format(bucket=settings.gcs_bucket)
+
+
+def robots_policy(ctx: FetchContext) -> RobotsPolicy | None:
+    """The robots.txt rules of the sites a run visits; the contract's `robots: false` turns them off."""
+    params = ctx.contract.params
+    if not params.get("robots", True):
+        return None
+    return RobotsPolicy(
+        ctx.http, get_settings().http_user_agent, max_crawl_delay_s=float(params.get("max_crawl_delay_s", 30))
+    )
 
 
 def page_filename(url: str) -> str:
@@ -68,7 +79,10 @@ class CallPagesConnector:
     def fetch(self, ctx: FetchContext) -> Iterator[RawArtifact]:
         params = ctx.contract.params
         try:
-            targets = read_targets(targets_location(params))
+            location = targets_location(
+                params, get_settings().call_page_targets, "gs://{bucket}/control/call_page_targets.json"
+            )
+            targets = read_targets(location)
         except TargetsUnavailable as exc:
             # The loader has not published a list yet: nothing to do, and nothing went wrong
             log.warning("call_pages: no targets (%s)", exc)
@@ -80,8 +94,15 @@ class CallPagesConnector:
             log.warning("call_pages: %d targets, fetching the first %d", len(urls), max_pages)
             urls = urls[:max_pages]
 
+        robots = robots_policy(ctx)
         for url in urls:
             host = _host(url)
+            if robots is not None:
+                refusal = robots.refusal(url)
+                if refusal:
+                    ctx.fetch_errors.append(FetchFailure(url, page_filename(url), refusal, host))
+                    continue
+                robots.wait(url)
             try:
                 fetched, resp = _get(ctx, url)
             except FetchError as exc:
