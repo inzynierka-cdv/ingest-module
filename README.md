@@ -54,6 +54,12 @@ filtruje po typie beneficjenta.
   każdy adres, także `robots.txt`, `sitemap.xml`, pliki `/storage/...` i `/api/...`, zwraca skryptowi 212-bajtowe
   wyzwanie Incapsula (JavaScript). Ochrony przed botami nie obchodzimy. Nabory PARP przychodzą z portalu FE
   (`portal`) i harmonogramów (`xlsx`, `feng`), a ich regulaminy da się czytać tylko z kopii na innych hostach.
+- **robots.txt**: `call_page` i `call_document` chodzą po stronach dowolnych instytucji, więc przed pierwszym
+  zapytaniem do hosta w przebiegu czytają jego `robots.txt` (`app/robots.py`, RFC 9309). Ścieżka z `Disallow` nie jest
+  pobierana, a `Crawl-delay` / `Request-rate` rozsuwa zapytania do tego hosta (fers.mrpips.gov.pl prosi o 5 s; kontrakt
+  sam trzyma 1 s między dowolnymi zapytaniami). Brak pliku albo 4xx: wszystko dozwolone; 5xx, błąd sieci albo 429 po
+  ponowieniach: host pominięty w tym przebiegu. Host, który prosi o więcej niż `max_crawl_delay_s` (30 s), jest pomijany,
+  a nie pobierany szybciej. Każdy pominięty adres to rekord `fetch_failed` z powodem.
 - **Przyrostowość**: sha256 każdego pliku w `file_registry`; ta sama treść dla źródła ląduje tylko raz (`skipped_duplicate`).
   Pliki pobierane są warunkowo (`If-None-Match` / `If-Modified-Since` z kursora watermarka) -> `files_not_modified`.
 - **Błędy**: martwy link pojedynczego pliku = rekord `fetch_failed` i status przebiegu `partial`; błąd zapisu do sinka

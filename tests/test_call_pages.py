@@ -32,6 +32,8 @@ def contract(settings, **params):
 
 
 def fetch(settings, cursor=None, **params):
+    # robots.txt has its own tests; elsewhere it would be one more route in every test
+    params.setdefault("robots", False)
     with httpx.Client() as client:
         ctx = _ctx(contract(settings, **params), client)
         ctx.cursor = cursor or {}

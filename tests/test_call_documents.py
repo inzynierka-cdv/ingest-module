@@ -49,6 +49,8 @@ def contract(settings, **params):
 
 
 def fetch(settings, cursor=None, **params):
+    # robots.txt has its own tests; elsewhere it would be one more route in every test
+    params.setdefault("robots", False)
     with httpx.Client() as client:
         ctx = _ctx(contract(settings, **params), client)
         ctx.cursor = cursor or {}
@@ -133,7 +135,7 @@ def test_a_document_over_the_limit_is_not_landed(settings, targets):
     respx.get(url).mock(return_value=httpx.Response(200, content=PDF + b"x" * 100))
 
     with httpx.Client() as client:
-        ctx = _ctx(contract(settings).model_copy(update={"max_bytes": 50}), client)
+        ctx = _ctx(contract(settings, robots=False).model_copy(update={"max_bytes": 50}), client)
         ctx.cursor = {}
         artifacts = list(CallDocumentsConnector().fetch(ctx))
 

@@ -170,6 +170,7 @@ def test_same_bytes_from_a_new_url_land_as_a_copy_when_the_contract_asks(runner,
     get_settings.cache_clear()
     for url in urls:
         respx.get(url).mock(return_value=httpx.Response(200, content=b"%PDF-1.7 same bytes"))
+    respx.get("https://a.test/robots.txt").mock(return_value=httpx.Response(404))
     contract = runner.contracts["call_document"]
     try:
         first = runner.pull("call_document")

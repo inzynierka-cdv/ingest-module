@@ -16,7 +16,7 @@ from typing import Iterator
 
 from app.config import get_settings
 from app.connectors.base import FetchContext, FetchFailure, RawArtifact
-from app.connectors.call_pages import TargetsUnavailable, _get, _host, read_targets, targets_location
+from app.connectors.call_pages import TargetsUnavailable, _get, _host, read_targets, robots_policy, targets_location
 from app.domain.filenames import FORMAT_CONTENT_TYPES, filename_from_url
 from app.domain.validation import sniff_document
 from app.http_client import FetchError
@@ -64,8 +64,16 @@ class CallDocumentsConnector:
             log.warning("call_documents: %d due, fetching the first %d", len(due), max_documents)
             due = due[:max_documents]
 
+        robots = robots_policy(ctx)
         for url in due:
             host = _host(url)
+            if robots is not None:
+                refusal = robots.refusal(url)
+                if refusal:
+                    # Not marked as fetched: asked again next run, when the site's rules may allow it
+                    ctx.fetch_errors.append(FetchFailure(url, document_filename(url, None), refusal, host))
+                    continue
+                robots.wait(url)
             try:
                 final_url, resp = _get(ctx, url)
             except FetchError as exc:

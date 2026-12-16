@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.connectors.base import FetchContext, FetchFailure, RawArtifact
 from app.domain.filenames import content_type_from_headers, filename_from_url
 from app.http_client import FetchError
+from app.robots import RobotsPolicy
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,16 @@ def targets_location(params: dict[str, Any], override: str | None, default: str)
     return template.format(bucket=settings.gcs_bucket)
 
 
+def robots_policy(ctx: FetchContext) -> RobotsPolicy | None:
+    """The robots.txt rules of the sites a run visits; the contract's `robots: false` turns them off."""
+    params = ctx.contract.params
+    if not params.get("robots", True):
+        return None
+    return RobotsPolicy(
+        ctx.http, get_settings().http_user_agent, max_crawl_delay_s=float(params.get("max_crawl_delay_s", 30))
+    )
+
+
 def page_filename(url: str) -> str:
     name = filename_from_url(url)
     return name if name.lower().endswith((".html", ".htm")) else f"{name}.html"
@@ -83,8 +94,15 @@ class CallPagesConnector:
             log.warning("call_pages: %d targets, fetching the first %d", len(urls), max_pages)
             urls = urls[:max_pages]
 
+        robots = robots_policy(ctx)
         for url in urls:
             host = _host(url)
+            if robots is not None:
+                refusal = robots.refusal(url)
+                if refusal:
+                    ctx.fetch_errors.append(FetchFailure(url, page_filename(url), refusal, host))
+                    continue
+                robots.wait(url)
             try:
                 fetched, resp = _get(ctx, url)
             except FetchError as exc:

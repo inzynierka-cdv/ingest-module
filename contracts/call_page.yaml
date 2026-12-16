@@ -15,6 +15,10 @@ params:
     - www.parp.gov.pl
     - fers.parp.gov.pl
   max_pages: 500
+  # robots.txt of each host (app/robots.py): Disallow is not fetched, Crawl-delay spaces requests to that host
+  # (fers.mrpips.gov.pl asks for 5 s); a host asking for more than max_crawl_delay_s is skipped, not hurried
+  robots: true
+  max_crawl_delay_s: 30
 expected_formats: [html]
 max_bytes: 10485760
 rate_limit_delay_s: 1.0
