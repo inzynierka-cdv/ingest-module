@@ -62,7 +62,7 @@ Układ heksagonalny (porty i adaptery) w `app/`:
 
 | Źródło | Co ląduje |
 |---|---|
-| `xlsx` | strona „aktualne nabory” MFiPR (HTML) i każdy podlinkowany `.xlsx` |
+| `xlsx` | same arkusze z https://funduszeeuropejskie.gov.pl/aktualne-nabory/ |
 | `portal` | wyszukiwarka naborów portalu FE: jeden HTML na każdy typ beneficjenta (faseta, grupa 3756), nabory planowane i otwarte |
 | `feng` | aktualny XLSX harmonogramu FENG i grantów FENG PAIH |
 | `govpl` | strony naborów NFOŚiGW i MRiRW na gov.pl oraz artykuły z ich list (`div.title`) |
@@ -86,7 +86,7 @@ Loader bierze nazwę źródła ze ścieżki, a resztę z metadanych obiektu (`$.
 - `page_url` (`xlsx`, `feng`): strona, na której był plik; link dla wierszy bez własnego adresu.
 - `facet`, `facet_value`, `facet_label` (`portal`): typ beneficjenta. Plik musi zawierać **całą** listę wartości, bo brak naboru na liście odbiera mu typ. Gdy choć jedna wartość grupy jest niepełna, nie ląduje nic z tej grupy, a przebieg ma `failed`.
 
-**Pętla zwrotna.** Po `refresh_marts` loader publikuje w buckecie `control/call_page_targets.json` i `control/call_document_targets.json` (`{"urls": [...]}`), a `call_page` i `call_document` je czytają. Brak listy to nie błąd, tylko pusty przebieg. Lokalnie plik wskazują `CALL_PAGE_TARGETS` i `CALL_DOCUMENT_TARGETS`.
+**Pętla zwrotna.** Po `refresh_marts` loader publikuje w buckecie `control/call_page_targets.json` i `control/call_document_targets.json` (`{"urls": [...]}`), a `call_page` i `call_document` je czytają. Brak pliku zachowuje kursor. Jawne `{"urls": []}` czyści stan. Błędna struktura kończy przebieg błędem. Lokalnie plik wskazują `CALL_PAGE_TARGETS` i `CALL_DOCUMENT_TARGETS`.
 
 **Deduplikacja** (`dedupe` w kontrakcie): `content` odkłada daną treść raz na źródło, a `content_and_url` (`call_document`) raz na treść i URL, żeby loader wiedział, co serwuje każdy adres. Dokument jest sprawdzany ponownie po `refetch_days` (30).
 
@@ -137,17 +137,11 @@ Compose, nginx (HTTPS) i crontab są w `deploy/ingest/`. SQLite leży na wolumen
 - User-Agent jest ogólny, bez danych osobowych, e-maila i nazwisk. Opóźnienia w kontraktach zostają; BZP pozwala na 30 zapytań na minutę.
 - Treść, która wraca (A → B → A), nie ląduje drugi raz, bo `content` patrzy na całą historię źródła. Loader zostaje wtedy z wersją B.
 - Wartość fasety bez naborów nie daje pliku, więc loader zachowuje jej poprzednią listę.
-- Kursor jest budowany od nowa w każdym przebiegu. Udany przebieg `call_page` lub `call_document` bez listy zapisuje pusty kursor, a następny pobiera wszystko od nowa.
+- Po przekroczeniu limitu adresów kursor przechowuje przesunięcie następnej partii i walidatory pominiętych adresów.
 - `bzp`: błąd pobrania strony daje `partial`, ale przesuwa watermark, więc następne okno zaczyna się w dniu tego przebiegu i starsze ogłoszenia mogą przepaść.
 - Schemat bazy tworzy `create_all`, bez migracji: nowa kolumna w `app/db/models.py` nie pojawi się w istniejącej bazie.
 - `handoff.md` opisuje wcześniejszy prototyp, nie ten kod.
 
-## Znane problemy (stan na 17.12.2026)
+## Harmonogram
 
-Plan napraw: `loader-api/docs/plan-pobieranie-parsery-llm.md`, część A.
-
-- **Crontab woła nieistniejącą trasę.** `deploy/ingest/crontab` używa `POST /pull/{source}`, a aplikacja ma tylko `POST /pull?source=...`, więc zaplanowane pulle dostają 404. Trasę usunął commit `ef7be12`, a parametr `source` dodał `df47d0e`.
-- **Brak w harmonogramie:** crontab obejmuje tylko `xlsx`, `portal` i `feng`. Nie ma `call_page`, `call_document`, `govpl`, `sedia`, `bzp` ani `ted`.
-- **Długie przebiegi:** cron i nginx czekają 900 s, a blokada przebiegu wygasa po 3600 s. `call_document` (do 600 plików co najmniej co 1 s) może przekroczyć pierwszy limit.
-- **Stary adres `xlsx`:** `contracts/xlsx.yaml` wskazuje `funduszeunijne.gov.pl/aktualne-nabory`, a według planu nowsze tabele są na `https://funduszeeuropejskie.gov.pl/aktualne-nabory/`.
-- **HTML w źródle `xlsx`:** `save_index_html: true` odkłada też stronę z linkami, a loader czyta w tym źródle tylko arkusze i wysyła ją do kwarantanny.
+W repo deploy zaplanowano co 6 h pobranie xlsx, portal, feng, dwóch przebiegów call_page i jednego call_document. Komendy loadera rozdzielają etapy. Szczegóły w loader-api/docs/plan-pobieranie-parsery-llm.md. Po wdrożeniu zmierz czasy w /runs. Cron czeka 3300 s na wewnętrzne wywołanie, nginx 900 s na zewnętrzne, blokada przebiegu wygasa po 3600 s. Poza cyklem pozostają govpl, sedia, bzp i ted.

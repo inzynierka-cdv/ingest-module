@@ -143,3 +143,33 @@ def test_page_filename():
     assert page_filename("https://a.test/nabory/229-start/") == "229-start.html"
     assert page_filename("https://a.test/strona.html") == "strona.html"
     assert page_filename("https://a.test") == "download.html"
+
+
+def test_absent_targets_preserve_validators_and_offset(settings, tmp_path, monkeypatch, targets):
+    cursor = {"http": {"https://a.test/p": {"etag": "1"}}, "offset": 1}
+    monkeypatch.setenv("CALL_PAGE_TARGETS", str(tmp_path / "missing.json"))
+    get_settings.cache_clear()
+    assert fetch(settings, cursor)[1].new_cursor == cursor
+    targets([])
+    assert fetch(settings, cursor)[1].new_cursor == {}
+
+
+@pytest.mark.parametrize("data", [{}, {"urls": "bad"}, {"urls": ["ftp://invalid"]}])
+def test_bad_publication_is_not_an_empty_list(tmp_path, data):
+    path = tmp_path / "targets.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        read_targets(str(path))
+
+
+@respx.mock
+def test_next_run_reaches_deferred_pages_and_preserves_etags(settings, targets):
+    urls = [f"https://a.test/{i}" for i in range(3)]
+    targets(urls)
+    respx.get(url__startswith="https://a.test/").mock(
+        return_value=httpx.Response(200, text=PAGE, headers={"content-type": "text/html", "etag": "v1"})
+    )
+    _, first = fetch(settings, max_pages=2)
+    artifacts, second = fetch(settings, first.new_cursor, max_pages=2)
+    assert [a.source_url for a in artifacts] == [urls[2], urls[0]]
+    assert set(second.new_cursor["http"]) == set(urls)

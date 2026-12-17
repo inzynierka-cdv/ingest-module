@@ -1,3 +1,4 @@
+import logging
 from typing import Iterator
 from urllib.parse import urljoin, urlparse
 
@@ -8,18 +9,24 @@ from app.domain.filenames import content_type_from_headers, filename_from_url
 from app.http_client import FetchError
 
 
+log = logging.getLogger(__name__)
+
+
 def discover_xlsx_links(html: str, base_url: str) -> list[str]:
     soup = BeautifulSoup(html, "lxml")
     links: list[str] = []
     for a in soup.select("a[href]"):
         url = urljoin(base_url, a["href"].strip())
-        if urlparse(url).path.lower().endswith(".xlsx") and url not in links:
+        path = urlparse(url).path.lower()
+        if path.endswith((".xls", ".xlsm", ".ods", ".csv", ".zip")):
+            log.warning("xlsx: unexpected spreadsheet or archive on index: %s", path)
+        if path.endswith(".xlsx") and url not in links:
             links.append(url)
     return links
 
 
 class MfiprXlsxConnector:
-    """funduszeunijne.gov.pl/aktualne-nabory -> every linked .xlsx, downloaded as-is."""
+    """funduszeeuropejskie.gov.pl/aktualne-nabory -> every linked .xlsx, downloaded as-is."""
 
     def fetch(self, ctx: FetchContext) -> Iterator[RawArtifact]:
         index_url = ctx.contract.urls["index"]
@@ -38,6 +45,9 @@ class MfiprXlsxConnector:
         if not links:
             raise RuntimeError(f"no .xlsx links found on {index_url}; page layout may have changed")
 
+        minimum = int(ctx.contract.params.get("min_workbooks", 1))
+        if len(links) < minimum:
+            log.warning("xlsx: expected at least %d workbooks, found %d", minimum, len(links))
         for url in links:
             try:
                 resp = ctx.http.get_conditional(url, ctx.cursor, ctx.new_cursor)

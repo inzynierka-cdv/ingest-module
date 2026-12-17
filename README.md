@@ -19,7 +19,7 @@ Landing to bucket GCS z diagramu (`inzynierka-cdv-landing`, `europe-central2`). 
 
 | source | konektor | co ląduje |
 |---|---|---|
-| `xlsx` | `mfipr_xlsx` | strona `aktualne-nabory` (HTML) + każdy podlinkowany `.xlsx` MFiPR |
+| `xlsx` | `mfipr_xlsx` | arkusze MFiPR z [aktualnych naborów](https://funduszeeuropejskie.gov.pl/aktualne-nabory/), bez HTML indeksu |
 | `portal` | `mfipr_portal` | nabory planowane i aktualne z `FiltersSurface/GetNabory`, osobno dla każdego typu beneficjenta (fasety, niżej) |
 | `feng` | `feng` | aktualny XLSX harmonogramu FENG oraz harmonogramu grantów FENG PAIH |
 | `govpl` | `govpl` | strony naborów NFOŚiGW i MRiRW; z listingu gov.pl także linki `div.title` |

@@ -43,8 +43,14 @@ def read_targets(location: str) -> list[str]:
         if not file.is_file():
             raise TargetsUnavailable(f"{location} does not exist")
         raw = file.read_bytes()
-    urls = json.loads(raw).get("urls", [])
-    return [url for url in urls if isinstance(url, str) and url.startswith(("http://", "https://"))]
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("urls"), list):
+        raise ValueError(f"{location}: expected an array of urls")
+    urls = data["urls"]
+    valid = [url for url in urls if isinstance(url, str) and url.startswith(("http://", "https://")) and _host(url)]
+    if urls and not valid:
+        raise ValueError(f"{location}: no valid HTTP targets")
+    return valid
 
 
 def targets_location(params: dict[str, Any], override: str | None, default: str) -> str:
@@ -86,13 +92,12 @@ class CallPagesConnector:
         except TargetsUnavailable as exc:
             # The loader has not published a list yet: nothing to do, and nothing went wrong
             log.warning("call_pages: no targets (%s)", exc)
+            ctx.new_cursor.update(ctx.cursor)
             return
         skip_hosts = {host.lower() for host in params.get("skip_hosts", [])}
         max_pages = int(params.get("max_pages", 500))
         urls = [url for url in dict.fromkeys(targets) if _host(url) not in skip_hosts]
-        if len(urls) > max_pages:
-            log.warning("call_pages: %d targets, fetching the first %d", len(urls), max_pages)
-            urls = urls[:max_pages]
+        urls = _batch(ctx, urls, max_pages)
 
         robots = robots_policy(ctx)
         for url in urls:
@@ -146,3 +151,28 @@ def _get(ctx: FetchContext, url: str) -> tuple[str, httpx.Response | None]:
 
 def _host(url: str) -> str:
     return urlsplit(url).netloc.lower()
+
+
+def _keep_validators(ctx: FetchContext, url: str) -> None:
+    """The validators of a URL not fetched in this run; _get stores those of http links under https."""
+    previous = ctx.cursor.get("http", {})
+    for key in (url, "https://" + url.removeprefix("http://")):
+        if key in previous:
+            ctx.new_cursor.setdefault("http", {})[key] = previous[key]
+
+
+def _batch(ctx: FetchContext, urls: list[str], limit: int) -> list[str]:
+    """Rotate a capped list, even when every request in the first batch fails."""
+    if limit <= 0:
+        raise ValueError("target limit must be positive")
+    if len(urls) <= limit:
+        return urls
+    offset = ctx.cursor.get("offset", 0) % len(urls)
+    log.warning("%s: %d targets, fetching %d from offset %d", ctx.contract.name, len(urls), limit, offset)
+    ctx.new_cursor["offset"] = (offset + limit) % len(urls)
+    rotated = urls[offset:] + urls[:offset]
+    for deferred in rotated[limit:]:
+        _keep_validators(ctx, deferred)
+        if deferred in ctx.cursor.get("fetched", {}):
+            ctx.new_cursor.setdefault("fetched", {})[deferred] = ctx.cursor["fetched"][deferred]
+    return rotated[:limit]
