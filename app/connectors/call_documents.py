@@ -16,7 +16,9 @@ from typing import Iterator
 
 from app.config import get_settings
 from app.connectors.base import FetchContext, FetchFailure, RawArtifact
-from app.connectors.call_pages import TargetsUnavailable, _get, _host, read_targets, robots_policy, targets_location
+from app.connectors.call_pages import (
+    TargetsUnavailable, _batch, _get, _host, _keep_validators, read_targets, robots_policy, targets_location,
+)
 from app.domain.filenames import FORMAT_CONTENT_TYPES, filename_from_url
 from app.domain.validation import sniff_document
 from app.http_client import FetchError
@@ -41,6 +43,7 @@ class CallDocumentsConnector:
         except TargetsUnavailable as exc:
             # The loader has not published a list yet: nothing to do, and nothing went wrong
             log.warning("call_documents: no targets (%s)", exc)
+            ctx.new_cursor.update(ctx.cursor)
             return
         skip_hosts = {host.lower() for host in params.get("skip_hosts", [])}
         max_documents = int(params.get("max_documents", 600))
@@ -60,9 +63,7 @@ class CallDocumentsConnector:
                 _keep_validators(ctx, url)
                 continue
             due.append(url)
-        if len(due) > max_documents:
-            log.warning("call_documents: %d due, fetching the first %d", len(due), max_documents)
-            due = due[:max_documents]
+        due = _batch(ctx, due, max_documents)
 
         robots = robots_policy(ctx)
         for url in due:
@@ -113,11 +114,3 @@ def _day(value: object) -> date | None:
         return date.fromisoformat(value) if isinstance(value, str) else None
     except ValueError:
         return None
-
-
-def _keep_validators(ctx: FetchContext, url: str) -> None:
-    """The validators of a URL not fetched in this run; _get stores those of http links under https."""
-    previous = ctx.cursor.get("http", {})
-    for key in (url, "https://" + url.removeprefix("http://")):
-        if key in previous:
-            ctx.new_cursor.setdefault("http", {})[key] = previous[key]
