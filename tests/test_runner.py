@@ -1,3 +1,4 @@
+import logging
 from typing import Iterator
 
 import httpx
@@ -124,6 +125,58 @@ def test_fetch_failed_does_not_abort_other_files(runner):
     assert result["files_failed"] == 1
     assert result["files_landed"] == 2  # index + regional
     assert any(f["status"] == "fetch_failed" for f in result["files"])
+
+
+def _summary_records(caplog) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == "app.application.runner" and r.getMessage().startswith("run ")]
+
+
+@respx.mock
+def test_finished_run_logs_one_summary_line(runner, caplog):
+    _xlsx_mocks()
+    with caplog.at_level(logging.INFO, logger="app.application.runner"):
+        result = runner.pull("xlsx", "schedule")
+    (record,) = _summary_records(caplog)
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == (
+        f"run {result['id']} source=xlsx trigger=schedule status=success "
+        "landed=3 skipped=0 not_modified=0 quarantined=0 failed=0"
+    )
+
+
+@respx.mock
+def test_partial_run_summary_is_a_warning_with_counts(runner, caplog):
+    respx.get("https://www.funduszeunijne.gov.pl/aktualne-nabory").mock(
+        return_value=httpx.Response(200, text=fixture_text("xlsx_index.html"))
+    )
+    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+        return_value=httpx.Response(404, text="missing")
+    )
+    respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
+        return_value=httpx.Response(200, content=XLSX_BYTES + b"reg")
+    )
+    with caplog.at_level(logging.INFO, logger="app.application.runner"):
+        runner.pull("xlsx")
+    (record,) = _summary_records(caplog)
+    assert record.levelno == logging.WARNING
+    assert "status=partial landed=2 skipped=0 not_modified=0 quarantined=0 failed=1" in record.getMessage()
+
+
+def test_failed_run_summary_carries_the_error_on_one_line(settings, caplog):
+    class BrokenConnector:
+        def fetch(self, ctx: FetchContext) -> Iterator[RawArtifact]:
+            raise RuntimeError("boom\nsecond line")
+            yield  # pragma: no cover - makes this a generator
+
+    runner = make_runner(settings, connectors={"mfipr_xlsx": BrokenConnector})
+    with caplog.at_level(logging.INFO, logger="app.application.runner"):
+        runner.pull("xlsx")
+    (record,) = _summary_records(caplog)
+    assert record.levelno == logging.WARNING
+    message = record.getMessage()
+    assert "status=failed" in message
+    assert message.endswith("error=RuntimeError: boom second line")
+    assert "\n" not in message
 
 
 def test_disabled_and_push_only_sources(runner):
