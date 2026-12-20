@@ -278,7 +278,7 @@ class IngestRunner:
         error: str | None,
         new_cursor: dict[str, Any] | None,
     ) -> dict[str, Any]:
-        return self.store.complete_run(
+        result = self.store.complete_run(
             run,
             stats,
             error,
@@ -286,6 +286,33 @@ class IngestRunner:
             status=resolve_run_status(stats, error),
             advance_watermark=should_advance_watermark(error, stats.failed),
         )
+        _log_run_summary(result)
+        return result
+
+
+def _log_run_summary(run: dict[str, Any]) -> None:
+    """One line per finished run: what ends up in ingest_runs, readable in the container logs (Cloud Logging).
+
+    ingest_runs lives in SQLite on the VM, so this line is the only place the run history can be searched from
+    outside. Anything but success is a warning; the error is flattened to one line so the entry stays whole.
+    """
+    message = (
+        "run %s source=%s trigger=%s status=%s landed=%d skipped=%d not_modified=%d quarantined=%d failed=%d"
+        % (
+            run["id"],
+            run["source"],
+            run["trigger"],
+            run["status"],
+            run["files_landed"],
+            run["files_skipped"],
+            run["files_not_modified"],
+            run["files_quarantined"],
+            run["files_failed"],
+        )
+    )
+    if run["error"]:
+        message += " error=" + " ".join(str(run["error"]).split())[:500]
+    log.log(logging.INFO if run["status"] == "success" else logging.WARNING, "%s", message)
 
 
 def _now_iso() -> str:
