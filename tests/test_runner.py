@@ -13,10 +13,10 @@ from tests.conftest import XLSX_BYTES, fixture_text, make_runner
 
 
 def _xlsx_mocks() -> None:
-    respx.get("https://www.funduszeunijne.gov.pl/aktualne-nabory").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/aktualne-nabory/").mock(
         return_value=httpx.Response(200, text=fixture_text("xlsx_index.html"))
     )
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(200, content=XLSX_BYTES, headers={"ETag": '"k1"'})
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -29,11 +29,11 @@ def test_pull_lands_raw_files_and_records_run(runner, settings):
     _xlsx_mocks()
     result = runner.pull("xlsx", "manual")
     assert result["status"] == "success"
-    assert result["files_landed"] == 3  # index html + 2 xlsx
+    assert result["files_landed"] == 2
     assert result["files_skipped"] == 0
     landed = [f for f in result["files"] if f["status"] == "landed"]
     paths = {f["object_path"] for f in landed}
-    assert any(p.startswith("landing/xlsx/") and p.endswith(".html") for p in paths)
+    assert all(p.startswith("landing/xlsx/") and p.endswith(".xlsx") for p in paths)
     assert any(p.endswith("NABORY_Krajowe.xlsx") for p in paths)
     sink_root = settings.local_sink_dir
     for f in landed:
@@ -48,7 +48,7 @@ def test_second_pull_skips_duplicate_hashes(runner):
     assert first["status"] == "success"
     assert second["status"] == "success"
     assert second["files_landed"] == 0
-    assert second["files_skipped"] == 3
+    assert second["files_skipped"] == 2
     assert {f["status"] for f in second["files"]} == {"skipped_duplicate"}
 
 
@@ -56,12 +56,12 @@ def test_second_pull_skips_duplicate_hashes(runner):
 def test_unique_conflict_counts_as_skip(runner, monkeypatch):
     _xlsx_mocks()
     first = runner.pull("xlsx")
-    assert first["files_landed"] == 3
+    assert first["files_landed"] == 2
     monkeypatch.setattr(runner, "_already_landed", lambda _contract, _sha, _url: False)
     second = runner.pull("xlsx")
     assert second["status"] == "success"
     assert second["files_landed"] == 0
-    assert second["files_skipped"] == 3
+    assert second["files_skipped"] == 2
     assert {f["status"] for f in second["files"]} == {"skipped_duplicate"}
 
 
@@ -69,7 +69,7 @@ def test_unique_conflict_counts_as_skip(runner, monkeypatch):
 def test_not_modified_xlsx_is_counted(runner):
     _xlsx_mocks()
     runner.pull("xlsx")
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(304)
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -77,18 +77,17 @@ def test_not_modified_xlsx_is_counted(runner):
     )
     result = runner.pull("xlsx")
     assert result["files_not_modified"] == 2
-    # index HTML is identical → skipped_duplicate
-    assert result["files_skipped"] == 1
+    assert result["files_skipped"] == 0
     assert result["files_landed"] == 0
 
 
 @respx.mock
 def test_quarantine_writes_error_sidecar_and_drops_etag(runner, settings):
-    respx.get("https://www.funduszeunijne.gov.pl/aktualne-nabory").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/aktualne-nabory/").mock(
         return_value=httpx.Response(200, text=fixture_text("xlsx_index.html"))
     )
     challenge = fixture_text("incapsula.html").encode("utf-8")
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(200, content=challenge, headers={"ETag": '"bad"'})
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -105,16 +104,16 @@ def test_quarantine_writes_error_sidecar_and_drops_etag(runner, settings):
     with runner.store.session_factory() as session:
         watermark = session.get(SourceWatermark, "xlsx")
         http_cursor = (watermark.cursor or {}).get("http", {})
-    assert "https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx" not in http_cursor
+    assert "https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx" not in http_cursor
     assert "https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx" in http_cursor
 
 
 @respx.mock
 def test_fetch_failed_does_not_abort_other_files(runner):
-    respx.get("https://www.funduszeunijne.gov.pl/aktualne-nabory").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/aktualne-nabory/").mock(
         return_value=httpx.Response(200, text=fixture_text("xlsx_index.html"))
     )
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(404, text="missing")
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -123,7 +122,7 @@ def test_fetch_failed_does_not_abort_other_files(runner):
     result = runner.pull("xlsx")
     assert result["status"] == "partial"
     assert result["files_failed"] == 1
-    assert result["files_landed"] == 2  # index + regional
+    assert result["files_landed"] == 1  # regional
     assert any(f["status"] == "fetch_failed" for f in result["files"])
 
 
@@ -140,16 +139,16 @@ def test_finished_run_logs_one_summary_line(runner, caplog):
     assert record.levelno == logging.INFO
     assert record.getMessage() == (
         f"run {result['id']} source=xlsx trigger=schedule status=success "
-        "landed=3 skipped=0 not_modified=0 quarantined=0 failed=0"
+        "landed=2 skipped=0 not_modified=0 quarantined=0 failed=0"
     )
 
 
 @respx.mock
 def test_partial_run_summary_is_a_warning_with_counts(runner, caplog):
-    respx.get("https://www.funduszeunijne.gov.pl/aktualne-nabory").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/aktualne-nabory/").mock(
         return_value=httpx.Response(200, text=fixture_text("xlsx_index.html"))
     )
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(404, text="missing")
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -159,7 +158,7 @@ def test_partial_run_summary_is_a_warning_with_counts(runner, caplog):
         runner.pull("xlsx")
     (record,) = _summary_records(caplog)
     assert record.levelno == logging.WARNING
-    assert "status=partial landed=2 skipped=0 not_modified=0 quarantined=0 failed=1" in record.getMessage()
+    assert "status=partial landed=1 skipped=0 not_modified=0 quarantined=0 failed=1" in record.getMessage()
 
 
 def test_failed_run_summary_carries_the_error_on_one_line(settings, caplog):

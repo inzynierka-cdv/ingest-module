@@ -24,9 +24,9 @@ def _ctx(contract, client: httpx.Client) -> FetchContext:
 
 def test_discover_xlsx_links_dedupes():
     html = fixture_text("xlsx_index.html")
-    links = discover_xlsx_links(html, "https://www.funduszeunijne.gov.pl/aktualne-nabory")
+    links = discover_xlsx_links(html, "https://funduszeeuropejskie.gov.pl/aktualne-nabory/")
     assert links == [
-        "https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx",
+        "https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx",
         "https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx",
     ]
 
@@ -40,10 +40,10 @@ def test_feng_prefers_button_over_older_span():
 
 
 @respx.mock
-def test_mfipr_xlsx_lands_index_and_each_workbook(settings):
-    index = "https://www.funduszeunijne.gov.pl/aktualne-nabory"
+def test_mfipr_xlsx_lands_only_workbooks(settings, caplog):
+    index = "https://funduszeeuropejskie.gov.pl/aktualne-nabory/"
     respx.get(index).mock(return_value=httpx.Response(200, text=fixture_text("xlsx_index.html")))
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(200, content=XLSX_BYTES, headers={"ETag": '"k1"'})
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -55,20 +55,21 @@ def test_mfipr_xlsx_lands_index_and_each_workbook(settings):
     with httpx.Client() as client:
         artifacts = list(MfiprXlsxConnector().fetch(_ctx(contract, client)))
     assert [a.filename for a in artifacts] == [
-        "aktualne-nabory.html",
+        # The HTML index is not part of the loader contract.
         "NABORY_Krajowe.xlsx",
         "NABORY_Regionalne.xlsx",
     ]
-    assert all(a.format in {"html", "xlsx"} for a in artifacts)
+    assert "expected at least 3 workbooks, found 2" in caplog.text
+    assert all(a.format == "xlsx" for a in artifacts)
     assert [a.meta.get("page_url") for a in artifacts if a.format == "xlsx"] == [index, index]
     assert gone.call_count == 0
 
 
 @respx.mock
 def test_mfipr_xlsx_skips_not_modified_and_records_404(settings):
-    index = "https://www.funduszeunijne.gov.pl/aktualne-nabory"
+    index = "https://funduszeeuropejskie.gov.pl/aktualne-nabory/"
     respx.get(index).mock(return_value=httpx.Response(200, text=fixture_text("xlsx_index.html")))
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(304)
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -77,15 +78,15 @@ def test_mfipr_xlsx_skips_not_modified_and_records_404(settings):
     contract = load_contracts(settings.contracts_dir)["xlsx"]
     cursor = {
         "http": {
-            "https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx": {"etag": '"k1"'},
+            "https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx": {"etag": '"k1"'},
         }
     }
     with httpx.Client() as client:
         ctx = _ctx(contract, client)
         ctx.cursor = cursor
         artifacts = list(MfiprXlsxConnector().fetch(ctx))
-    assert [a.filename for a in artifacts] == ["aktualne-nabory.html"]
-    assert ctx.not_modified == ["https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx"]
+    assert artifacts == []
+    assert ctx.not_modified == ["https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx"]
     assert len(ctx.fetch_errors) == 1
     assert "404" in ctx.fetch_errors[0].error
 
@@ -238,3 +239,9 @@ def test_feng_downloads_current_xlsx_per_dataset(settings):
     assert [a.dataset for a in artifacts] == ["feng_harmonogram", "feng_paih"]
     assert all(a.format == "xlsx" for a in artifacts)
     assert [a.meta["page_url"] for a in artifacts] == [page, paih]
+
+
+def test_mfipr_warns_about_another_spreadsheet_format(caplog):
+    html = '<a href="dane.ods">ODS</a><a href="nabory.XLSX?v=2">Nabory</a>'
+    assert discover_xlsx_links(html, "https://a.test/") == ["https://a.test/nabory.XLSX?v=2"]
+    assert "dane.ods" in caplog.text

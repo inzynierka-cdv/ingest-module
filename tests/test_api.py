@@ -21,10 +21,10 @@ def test_health(runner):
 
 @respx.mock
 def test_pull_and_get_run(runner):
-    respx.get("https://www.funduszeunijne.gov.pl/aktualne-nabory").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/aktualne-nabory/").mock(
         return_value=httpx.Response(200, text=fixture_text("xlsx_index.html"))
     )
-    respx.get("https://www.funduszeunijne.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
+    respx.get("https://funduszeeuropejskie.gov.pl/media/1/NABORY_Krajowe.xlsx").mock(
         return_value=httpx.Response(200, content=XLSX_BYTES)
     )
     respx.get("https://www.funduszeunijne.gov.pl/media/2/NABORY_Regionalne.xlsx").mock(
@@ -41,7 +41,7 @@ def test_pull_and_get_run(runner):
         assert [item["source"] for item in payload["sources"]] == ["xlsx"]
         run = client.get(f"/runs/{payload['sources'][0]['id']}")
         assert run.status_code == 200
-        assert len(run.json()["files"]) == 3
+        assert len(run.json()["files"]) == 2
         listed = client.get("/runs", params={"source": "xlsx"})
         assert listed.status_code == 200
         assert listed.json()[0]["id"] == payload["sources"][0]["id"]

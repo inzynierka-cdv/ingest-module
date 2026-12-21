@@ -172,3 +172,26 @@ def test_document_filename():
     assert document_filename("https://a.test/files/Regulamin%20naboru.PDF", "pdf") == "Regulamin naboru.PDF"
     assert document_filename("https://a.test/download?id=5", "docx") == "download.docx"
     assert document_filename("https://a.test/", None) == "download"
+
+
+def test_absent_targets_preserve_document_dates_and_validators(settings, tmp_path, monkeypatch, targets):
+    url = "https://a.test/regulamin.pdf"
+    cursor = {"http": {url: {"etag": "1"}}, "fetched": {url: TODAY.isoformat()}}
+    monkeypatch.setenv("CALL_DOCUMENT_TARGETS", str(tmp_path / "missing.json"))
+    get_settings.cache_clear()
+    assert fetch(settings, cursor)[1].new_cursor == cursor
+    targets([])
+    assert not fetch(settings, cursor)[1].new_cursor.get("fetched")
+
+
+@respx.mock
+def test_failures_cannot_keep_later_documents_out_of_a_capped_batch(settings, targets):
+    first, last = "https://a.test/404", "https://a.test/doc"
+    targets([first, last])
+    respx.get(first).mock(return_value=httpx.Response(404))
+    respx.get(last).mock(return_value=httpx.Response(304))
+    cursor = {"http": {last: {"etag": "1"}}, "fetched": {last: "2020-01-01"}}
+    _, failed = fetch(settings, cursor, max_documents=1)
+    assert failed.new_cursor["http"] == cursor["http"] and failed.new_cursor["fetched"] == cursor["fetched"]
+    _, following = fetch(settings, failed.new_cursor, max_documents=1)
+    assert following.not_modified == [last]
